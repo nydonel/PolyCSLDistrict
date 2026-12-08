@@ -1,24 +1,35 @@
+using System.Collections.Generic;
 using ColossalFramework;
+using ColossalFramework.UI;
 using PolyDistrict.Geometry;
 using PolyDistrict.Managers;
+using PolyDistrict.Policies;
 using UnityEngine;
 
 namespace PolyDistrict.Rendering
 {
     /// <summary>
-    /// Draws floating world-projected zone names and optional district-type subtitles
-    /// using any built-in game font chosen by the user.
+    /// Renders floating world-projected zone names, optional district-type subtitles, and
+    /// transparent pooled UIView UISprite policy icons inside UIView at the lowest zOrder (-50)
+    /// so all game/mod UI panels render cleanly in front of map zone labels and icons.
     /// </summary>
     public sealed class CustomZoneLabelOverlay : MonoBehaviour
     {
+        private const string OverlayRootName = "PolyDistrictMapOverlayRoot";
+        private const float PolicyIconSize = 24f;
+        private const float PolicyIconGap = 3f;
+        private const int PolicyIconsPerRow = 8;
+
         private static GameObject _hostObject;
 
-        private GUIStyle _labelStyle;
-        private GUIStyle _shadowStyle;
-        private GUIStyle _subLabelStyle;
-        private GUIStyle _subShadowStyle;
-        private string _appliedFontName;
-        private int _appliedFontSize;
+        private readonly List<PolicyDefinition> _activePoliciesScratch = new List<PolicyDefinition>(16);
+        private readonly List<UILabel> _nameLabelPool = new List<UILabel>(16);
+        private readonly List<UILabel> _subLabelPool = new List<UILabel>(16);
+        private readonly List<UISprite> _iconPool = new List<UISprite>(32);
+
+        private UIPanel _overlayRoot;
+        private string _cachedFontName;
+        private UIFont _cachedUiFont;
 
         public static void Install()
         {
@@ -36,26 +47,55 @@ namespace PolyDistrict.Rendering
             }
         }
 
-        private void OnGUI()
+        private void LateUpdate()
         {
-            if (Event.current == null || Event.current.type != EventType.Repaint) return;
-            if (!CustomZoneRenderer.LayerActiveFromTool && !ModSettings.Current.AlwaysShowLayer) return;
-            if (!ModSettings.Current.ShowLabels) return;
+            ModSettings settings = ModSettings.Current;
+            bool layerVisible = CustomZoneRenderer.LayerActiveFromTool || settings.AlwaysShowLayer;
+            bool anyElementEnabled = settings.ShowLabels || settings.ShowPolicyIcons;
 
-            Camera cam = Camera.main;
-            if (cam == null) return;
+            Camera cam = (layerVisible && anyElementEnabled) ? Camera.main : null;
+            CustomZoneData[] zones = (cam != null) ? CustomZoneManager.Instance.ZonesSnapshot : null;
+            UIView view = (zones != null && zones.Length > 0) ? UIView.GetAView() : null;
+            UITextureAtlas atlas = view != null ? view.defaultAtlas : null;
 
-            CustomZoneData[] zones = CustomZoneManager.Instance.ZonesSnapshot;
-            if (zones.Length == 0) return;
-
-            EnsureStyles();
-            bool hasTerrain = Singleton<TerrainManager>.exists;
-            bool showTypeSub = ModSettings.Current.ShowTypeSubLabel;
-
-            for (int i = 0; i < zones.Length; i++)
+            if (view == null || atlas == null)
             {
-                CustomZoneData zone = zones[i];
-                if (!zone.Visible || string.IsNullOrEmpty(zone.Name)) continue;
+                if (_overlayRoot != null) _overlayRoot.isVisible = false;
+                return;
+            }
+
+            EnsureOverlayRoot(view);
+            if (_overlayRoot == null) return;
+
+            _overlayRoot.isVisible = true;
+            if (_overlayRoot.zOrder > 0)
+            {
+                _overlayRoot.zOrder = -50;
+                _overlayRoot.SendToBack();
+            }
+
+            UIFont resolvedFont = ResolveCachedUIFont(settings.LabelFontName, view);
+            Vector2 uiRes = view.GetScreenResolution();
+            float scaleX = uiRes.x / Mathf.Max(1f, Screen.width);
+            float scaleY = uiRes.y / Mathf.Max(1f, Screen.height);
+
+            float nameScale = Mathf.Clamp(settings.LabelFontSize, 10, 28) / 16f;
+            float subScale = Mathf.Max(9, settings.LabelFontSize - 4) / 16f;
+            float iconOpacity = Mathf.Clamp(settings.PolicyIconOpacity, 0.10f, 1.0f);
+            bool hasTerrain = Singleton<TerrainManager>.exists;
+
+            int usedNames = 0;
+            int usedSubs = 0;
+            int usedSprites = 0;
+
+            for (int zi = 0; zi < zones.Length; zi++)
+            {
+                CustomZoneData zone = zones[zi];
+                if (!zone.Visible) continue;
+
+                bool drawText = settings.ShowLabels && !string.IsNullOrEmpty(zone.Name);
+                bool drawIcons = settings.ShowPolicyIcons && !zone.Policies.IsEmpty;
+                if (!drawText && !drawIcons) continue;
 
                 float y = hasTerrain
                     ? Singleton<TerrainManager>.instance.SampleRawHeightSmooth(new Vector3(zone.LabelAnchor.X, 0f, zone.LabelAnchor.Z)) + 4f
@@ -63,76 +103,202 @@ namespace PolyDistrict.Rendering
                 Vector3 screen = cam.WorldToScreenPoint(new Vector3(zone.LabelAnchor.X, y, zone.LabelAnchor.Z));
                 if (screen.z <= 1f || screen.z > 4500f) continue;
 
-                float guiX = screen.x;
-                float guiY = Screen.height - screen.y;
-                if (guiX < -120f || guiX > Screen.width + 120f || guiY < -50f || guiY > Screen.height + 50f)
+                float screenTopY = Screen.height - screen.y;
+                if (screen.x < -200f || screen.x > Screen.width + 200f || screenTopY < -100f || screenTopY > Screen.height + 100f)
                 {
                     continue;
                 }
 
-                GUIContent content = new GUIContent(zone.Name);
-                Vector2 size = _labelStyle.CalcSize(content);
-                Rect rect = new Rect(guiX - size.x * 0.5f, guiY - size.y * 0.5f, size.x + 10f, size.y + 4f);
-                Rect shadowRect = new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height);
+                float centerX = screen.x * scaleX;
+                float centerY = screenTopY * scaleY;
+                float nextY = centerY - PolicyIconSize * 0.5f;
 
-                GUI.Label(shadowRect, content, _shadowStyle);
-                GUI.Label(rect, content, _labelStyle);
-
-                if (showTypeSub)
+                if (drawText)
                 {
-                    string typeLabel = CustomDistrictTypeInfo.GetDisplayName(zone.DistrictType);
-                    GUIContent subContent = new GUIContent(typeLabel);
-                    Vector2 subSize = _subLabelStyle.CalcSize(subContent);
-                    Rect subRect = new Rect(guiX - subSize.x * 0.5f, rect.yMax - 2f, subSize.x + 8f, subSize.y + 2f);
-                    Rect subShadowRect = new Rect(subRect.x + 1f, subRect.y + 1f, subRect.width, subRect.height);
+                    UILabel nameLbl = AcquirePooledLabel(_nameLabelPool, usedNames++, atlas, resolvedFont);
+                    if (nameLbl != null)
+                    {
+                        nameLbl.text = zone.Name;
+                        nameLbl.textScale = nameScale;
+                        nameLbl.textColor = new Color32(255, 255, 255, 245);
+                        Vector2 minSize = nameLbl.CalculateMinimumSize();
+                        float lw = Mathf.Max(minSize.x, nameLbl.width);
+                        float lh = Mathf.Max(minSize.y, nameLbl.height);
+                        float nameTopY = centerY - lh * 0.5f;
+                        nameLbl.absolutePosition = new Vector3(centerX - lw * 0.5f, nameTopY);
+                        nameLbl.isVisible = true;
+                        nextY = nameTopY + lh + 1f;
+                    }
 
-                    GUI.Label(subShadowRect, subContent, _subShadowStyle);
-                    GUI.Label(subRect, subContent, _subLabelStyle);
+                    if (settings.ShowTypeSubLabel)
+                    {
+                        UILabel subLbl = AcquirePooledLabel(_subLabelPool, usedSubs++, atlas, resolvedFont);
+                        if (subLbl != null)
+                        {
+                            subLbl.text = CustomDistrictTypeInfo.GetDisplayName(zone.DistrictType);
+                            subLbl.textScale = subScale;
+                            subLbl.textColor = new Color32(224, 237, 250, 224);
+                            Vector2 minSize = subLbl.CalculateMinimumSize();
+                            float sw = Mathf.Max(minSize.x, subLbl.width);
+                            float sh = Mathf.Max(minSize.y, subLbl.height);
+                            subLbl.absolutePosition = new Vector3(centerX - sw * 0.5f, nextY);
+                            subLbl.isVisible = true;
+                            nextY += sh + 3f;
+                        }
+                    }
                 }
+
+                if (drawIcons)
+                {
+                    PolicyCatalog.CollectActiveDefinitions(zone.Policies, _activePoliciesScratch);
+                    int count = _activePoliciesScratch.Count;
+                    if (count > 0)
+                    {
+                        int rows = (count + PolicyIconsPerRow - 1) / PolicyIconsPerRow;
+                        for (int r = 0; r < rows; r++)
+                        {
+                            int start = r * PolicyIconsPerRow;
+                            int rowCount = Mathf.Min(PolicyIconsPerRow, count - start);
+                            float rowWidth = rowCount * PolicyIconSize + (rowCount - 1) * PolicyIconGap;
+                            float rowX = centerX - rowWidth * 0.5f;
+                            float rowY = nextY + r * (PolicyIconSize + PolicyIconGap);
+
+                            for (int c = 0; c < rowCount; c++)
+                            {
+                                PolicyDefinition def = _activePoliciesScratch[start + c];
+                                string spriteName = ResolveIconSpriteName(atlas, def);
+                                if (string.IsNullOrEmpty(spriteName)) continue;
+
+                                UISprite sprite = AcquirePooledSprite(usedSprites++, atlas);
+                                if (sprite == null) continue;
+
+                                sprite.atlas = atlas;
+                                sprite.spriteName = spriteName;
+                                sprite.size = new Vector2(PolicyIconSize, PolicyIconSize);
+                                sprite.absolutePosition = new Vector3(rowX + c * (PolicyIconSize + PolicyIconGap), rowY);
+                                sprite.opacity = iconOpacity;
+                                sprite.color = new Color32(255, 255, 255, 255);
+                                sprite.isInteractive = false;
+                                sprite.isVisible = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HideUnused(_nameLabelPool, usedNames);
+            HideUnused(_subLabelPool, usedSubs);
+            for (int i = usedSprites; i < _iconPool.Count; i++)
+            {
+                if (_iconPool[i] != null) _iconPool[i].isVisible = false;
             }
         }
 
-        private void EnsureStyles()
+        private void OnDestroy()
         {
-            ModSettings settings = ModSettings.Current;
-            int targetSize = Mathf.Clamp(settings.LabelFontSize, 10, 28);
-            string targetFont = settings.LabelFontName ?? string.Empty;
+            _nameLabelPool.Clear();
+            _subLabelPool.Clear();
+            _iconPool.Clear();
+            _cachedUiFont = null;
+            _cachedFontName = null;
 
-            if (_labelStyle != null && _appliedFontName == targetFont && _appliedFontSize == targetSize)
+            if (_overlayRoot != null)
             {
-                return;
+                Destroy(_overlayRoot.gameObject);
+                _overlayRoot = null;
+            }
+        }
+
+        private void EnsureOverlayRoot(UIView view)
+        {
+            if (_overlayRoot != null) return;
+
+            UIComponent existing = view.FindUIComponent<UIPanel>(OverlayRootName);
+            if (existing != null) Destroy(existing.gameObject);
+            UIComponent legacy = view.FindUIComponent<UIPanel>("PolyDistrictMapPolicyIconsRoot");
+            if (legacy != null) Destroy(legacy.gameObject);
+
+            _overlayRoot = view.AddUIComponent(typeof(UIPanel)) as UIPanel;
+            if (_overlayRoot == null) return;
+
+            _overlayRoot.name = OverlayRootName;
+            _overlayRoot.backgroundSprite = string.Empty;
+            _overlayRoot.isInteractive = false;
+            _overlayRoot.clipChildren = false;
+            _overlayRoot.size = view.GetScreenResolution();
+            _overlayRoot.relativePosition = Vector3.zero;
+            _overlayRoot.zOrder = -50;
+            _overlayRoot.SendToBack();
+        }
+
+        private UIFont ResolveCachedUIFont(string fontName, UIView view)
+        {
+            string normalized = fontName ?? string.Empty;
+            if (_cachedUiFont == null || _cachedFontName != normalized)
+            {
+                _cachedFontName = normalized;
+                _cachedUiFont = GameFontCatalog.ResolveUIFont(normalized, view);
+            }
+            return _cachedUiFont;
+        }
+
+        private UILabel AcquirePooledLabel(List<UILabel> pool, int index, UITextureAtlas atlas, UIFont font)
+        {
+            while (pool.Count <= index)
+            {
+                if (_overlayRoot == null) return null;
+                UILabel lbl = _overlayRoot.AddUIComponent<UILabel>();
+                lbl.atlas = atlas;
+                lbl.font = font;
+                lbl.autoSize = true;
+                lbl.wordWrap = false;
+                lbl.textAlignment = UIHorizontalAlignment.Center;
+                lbl.isInteractive = false;
+                lbl.useDropShadow = true;
+                lbl.dropShadowColor = new Color32(0, 0, 0, 215);
+                lbl.dropShadowOffset = new Vector2(1.5f, -1.5f);
+                lbl.isVisible = false;
+                pool.Add(lbl);
             }
 
-            Font resolved = GameFontCatalog.ResolveFont(targetFont);
-            _appliedFontName = targetFont;
-            _appliedFontSize = targetSize;
-
-            _labelStyle = new GUIStyle(GUI.skin.label)
+            UILabel existing = pool[index];
+            if (existing != null && font != null && existing.font != font)
             {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = targetSize,
-                fontStyle = FontStyle.Bold,
-                font = resolved,
-                wordWrap = false
-            };
-            _labelStyle.normal.textColor = new Color(1f, 1f, 1f, 0.96f);
+                existing.font = font;
+            }
+            return existing;
+        }
 
-            _shadowStyle = new GUIStyle(_labelStyle);
-            _shadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.80f);
-
-            int subSize = Mathf.Max(9, targetSize - 4);
-            _subLabelStyle = new GUIStyle(GUI.skin.label)
+        private UISprite AcquirePooledSprite(int index, UITextureAtlas atlas)
+        {
+            while (_iconPool.Count <= index)
             {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = subSize,
-                fontStyle = FontStyle.Normal,
-                font = resolved,
-                wordWrap = false
-            };
-            _subLabelStyle.normal.textColor = new Color(0.88f, 0.93f, 0.98f, 0.88f);
+                if (_overlayRoot == null) return null;
+                UISprite s = _overlayRoot.AddUIComponent<UISprite>();
+                s.atlas = atlas;
+                s.isInteractive = false;
+                s.isVisible = false;
+                _iconPool.Add(s);
+            }
+            return _iconPool[index];
+        }
 
-            _subShadowStyle = new GUIStyle(_subLabelStyle);
-            _subShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.75f);
+        private static void HideUnused(List<UILabel> pool, int startIndex)
+        {
+            for (int i = startIndex; i < pool.Count; i++)
+            {
+                if (pool[i] != null) pool[i].isVisible = false;
+            }
+        }
+
+        internal static string ResolveIconSpriteName(UITextureAtlas atlas, PolicyDefinition def)
+        {
+            if (atlas == null || def == null) return string.Empty;
+            if (atlas[def.IconNormal] != null) return def.IconNormal;
+            if (atlas[def.IconFocused] != null) return def.IconFocused;
+            if (atlas[def.IconDisabled] != null) return def.IconDisabled;
+            if (atlas["InfoIconPolicies"] != null) return "InfoIconPolicies";
+            return atlas["ToolbarIconPolicies"] != null ? "ToolbarIconPolicies" : string.Empty;
         }
     }
 }

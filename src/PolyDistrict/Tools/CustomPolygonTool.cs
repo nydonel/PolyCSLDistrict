@@ -35,7 +35,12 @@ namespace PolyDistrict.Tools
         private static bool _allowEnable;
 
         private readonly List<Vec2> _draftVertices = new List<Vec2>();
+        private readonly Stack<int> _draftStrokeVertexCounts = new Stack<int>();
         private CustomToolMode _mode = CustomToolMode.Draw;
+        private bool _curveMode;
+        private bool _hasCurveControlPoint;
+        private Vec2 _curveControlPoint;
+        private Vec2[] _previewCurvePoints;
 
         private Vector3 _cursorWorldPos;
         private bool _cursorValid;
@@ -71,6 +76,19 @@ namespace PolyDistrict.Tools
                 if (_mode == value) return;
                 _mode = value;
                 ClearDraftAndEditSelection();
+                RaiseStateChanged();
+            }
+        }
+
+        public bool CurveMode
+        {
+            get => _curveMode;
+            set
+            {
+                if (_curveMode == value) return;
+                _curveMode = value;
+                _hasCurveControlPoint = false;
+                _previewCurvePoints = null;
                 RaiseStateChanged();
             }
         }
@@ -202,6 +220,14 @@ namespace PolyDistrict.Tools
             }
         }
 
+        public void ApplyPoliciesToSelection(PolicySet policies)
+        {
+            if (_selectedZoneId > 0)
+            {
+                CustomZoneManager.Instance.TryUpdateZonePolicies(_selectedZoneId, policies);
+            }
+        }
+
         protected override void Awake()
         {
             base.Awake();
@@ -256,9 +282,15 @@ namespace PolyDistrict.Tools
                     _draggingVertexIndex = -1;
                     _dragPreviewVertices = null;
                 }
+                else if (_hasCurveControlPoint)
+                {
+                    _hasCurveControlPoint = false;
+                    _previewCurvePoints = null;
+                }
                 else if (_draftVertices.Count > 0)
                 {
                     _draftVertices.Clear();
+                    _draftStrokeVertexCounts.Clear();
                 }
                 else if (_selectedZoneId >= 0)
                 {
@@ -356,6 +388,13 @@ namespace PolyDistrict.Tools
                 _lastClickTime = now;
                 _lastClickPos = snapped;
 
+                if (_curveMode)
+                {
+                    HandleCurveDrawLeftClick(snapped, isDoubleClick);
+                    e.Use();
+                    return;
+                }
+
                 if (_draftVertices.Count >= 3 && (_currentSnap.Kind == SnapKind.CloseLoop || isDoubleClick))
                 {
                     TryCommitDraft();
@@ -377,15 +416,86 @@ namespace PolyDistrict.Tools
                 }
 
                 _draftVertices.Add(snapped);
+                _draftStrokeVertexCounts.Push(1);
                 e.Use();
             }
             else if (e.type == EventType.MouseDown && e.button == 1)
             {
-                if (_draftVertices.Count > 0)
+                if (_hasCurveControlPoint)
                 {
-                    _draftVertices.RemoveAt(_draftVertices.Count - 1);
+                    _hasCurveControlPoint = false;
+                    _previewCurvePoints = null;
                     e.Use();
                 }
+                else if (_draftVertices.Count > 0)
+                {
+                    int removeCount = _draftStrokeVertexCounts.Count > 0 ? _draftStrokeVertexCounts.Pop() : 1;
+                    removeCount = Math.Min(removeCount, _draftVertices.Count);
+                    if (removeCount > 0)
+                    {
+                        _draftVertices.RemoveRange(_draftVertices.Count - removeCount, removeCount);
+                    }
+                    e.Use();
+                }
+            }
+        }
+
+        private void HandleCurveDrawLeftClick(Vec2 snapped, bool isDoubleClick)
+        {
+            if (_draftVertices.Count == 0)
+            {
+                _draftVertices.Add(snapped);
+                _draftStrokeVertexCounts.Push(1);
+                return;
+            }
+
+            if (!_hasCurveControlPoint)
+            {
+                if (_draftVertices.Count >= 3 && (_currentSnap.Kind == SnapKind.CloseLoop || isDoubleClick))
+                {
+                    TryCommitDraft();
+                    return;
+                }
+
+                if (Vec2.DistanceSquared(snapped, _draftVertices[_draftVertices.Count - 1]) < 0.25f)
+                {
+                    return;
+                }
+
+                _curveControlPoint = snapped;
+                _hasCurveControlPoint = true;
+                return;
+            }
+
+            if (_draftWouldIntersect)
+            {
+                SetStatus("Cannot add curved edge: edges cannot self-intersect.");
+                return;
+            }
+
+            bool closing = _draftVertices.Count >= 2 && _currentSnap.Kind == SnapKind.CloseLoop;
+            Vec2 targetEnd = closing ? _draftVertices[0] : snapped;
+            Vec2 p0 = _draftVertices[_draftVertices.Count - 1];
+            Vec2[] pts = CurveSampler.SampleQuadraticBezier(p0, _curveControlPoint, targetEnd);
+
+            _hasCurveControlPoint = false;
+            _previewCurvePoints = null;
+
+            if (closing)
+            {
+                for (int i = 0; i < pts.Length - 1; i++)
+                {
+                    _draftVertices.Add(pts[i]);
+                }
+                TryCommitDraft();
+            }
+            else
+            {
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    _draftVertices.Add(pts[i]);
+                }
+                _draftStrokeVertexCounts.Push(pts.Length);
             }
         }
 
@@ -553,11 +663,25 @@ namespace PolyDistrict.Tools
             if (_mode == CustomToolMode.Draw)
             {
                 _currentSnap = SnapEngine.ComputeSnap(rawPos, _draftVertices, zones, true, alt);
+
+                if (_curveMode && _hasCurveControlPoint && _draftVertices.Count == 2 && !alt && ModSettings.Current.EnableSnapping)
+                {
+                    float closeR = ModSettings.Current.SnapRadius * 1.15f;
+                    if (Vec2.DistanceSquared(rawPos, _draftVertices[0]) <= closeR * closeR)
+                    {
+                        _currentSnap = new SnapResult { Position = _draftVertices[0], Kind = SnapKind.CloseLoop, Label = "Close Polygon" };
+                    }
+                }
+
                 if (shift && _draftVertices.Count >= 1 && _currentSnap.Kind != SnapKind.CloseLoop)
                 {
-                    Vec2 anchor = _draftVertices[_draftVertices.Count - 1];
-                    bool hasRef = _draftVertices.Count >= 2;
-                    Vec2 refDir = hasRef ? (anchor - _draftVertices[_draftVertices.Count - 2]) : default(Vec2);
+                    Vec2 anchor = (_curveMode && _hasCurveControlPoint)
+                        ? _curveControlPoint
+                        : _draftVertices[_draftVertices.Count - 1];
+                    bool hasRef = (_curveMode && _hasCurveControlPoint) || _draftVertices.Count >= 2;
+                    Vec2 refDir = (_curveMode && _hasCurveControlPoint)
+                        ? (_curveControlPoint - _draftVertices[_draftVertices.Count - 1])
+                        : (hasRef ? (_draftVertices[_draftVertices.Count - 1] - _draftVertices[_draftVertices.Count - 2]) : default(Vec2));
                     Vec2 angled = AngleSnapper.SnapAngle(anchor, rawPos, hasRef, refDir, out float deg, out bool isRight);
                     _currentSnap = new SnapResult
                     {
@@ -567,8 +691,22 @@ namespace PolyDistrict.Tools
                     };
                 }
 
-                _draftWouldIntersect = _currentSnap.Kind != SnapKind.CloseLoop &&
-                                       PolygonOperations.WouldDraftSelfIntersect(_draftVertices, _currentSnap.Position);
+                if (_curveMode && _hasCurveControlPoint && _draftVertices.Count >= 1)
+                {
+                    bool closing = _draftVertices.Count >= 2 && _currentSnap.Kind == SnapKind.CloseLoop;
+                    Vec2 targetEnd = closing ? _draftVertices[0] : _currentSnap.Position;
+                    _previewCurvePoints = CurveSampler.SampleQuadraticBezier(
+                        _draftVertices[_draftVertices.Count - 1],
+                        _curveControlPoint,
+                        targetEnd);
+                    _draftWouldIntersect = CurveSampler.WouldCurveSelfIntersect(_draftVertices, _previewCurvePoints, closing);
+                }
+                else
+                {
+                    _previewCurvePoints = null;
+                    _draftWouldIntersect = _currentSnap.Kind != SnapKind.CloseLoop &&
+                                           PolygonOperations.WouldDraftSelfIntersect(_draftVertices, _currentSnap.Position);
+                }
                 _hoveredZoneId = -1;
                 _hoveredVertexIndex = -1;
                 _hoveredEdgeIndex = -1;
@@ -667,13 +805,17 @@ namespace PolyDistrict.Tools
                 s.DefaultOutlineThickness,
                 s.DefaultOutlineDash,
                 out CustomZoneData created,
-                out string error))
+                out string error,
+                s.ActivePolicies))
             {
                 SetStatus(error ?? "Invalid polygon.");
                 return;
             }
 
             _draftVertices.Clear();
+            _draftStrokeVertexCounts.Clear();
+            _hasCurveControlPoint = false;
+            _previewCurvePoints = null;
             _draftWouldIntersect = false;
             _selectedZoneId = created.Id;
             RaiseStateChanged();
@@ -685,18 +827,15 @@ namespace PolyDistrict.Tools
 
             Color lineColor = GetActiveUnityColor(0.95f);
 
-            // Clean borderless translucent infill preview when >= 3 vertices
-            if (_draftVertices.Count >= 3)
+            // Clean borderless translucent infill preview when >= 3 vertices (including live curved preview if valid)
+            Vec2[] fillVerts = BuildDrawFillPreviewVerts();
+            if (fillVerts != null && fillVerts.Length >= 3 && Polygon2D.IsSimple(fillVerts))
             {
-                Vec2[] previewVerts = _draftVertices.ToArray();
-                if (Polygon2D.IsSimple(previewVerts))
+                EnsurePreviewMask(fillVerts);
+                if (_previewMaskTex != null)
                 {
-                    EnsurePreviewMask(previewVerts);
-                    if (_previewMaskTex != null)
-                    {
-                        Color fillColor = GetActiveUnityColor(ModSettings.Current.DefaultOpacity * 0.75f);
-                        overlay.DrawQuad(cameraInfo, _previewMaskTex, fillColor, _previewMaskQuad, MinOverlayY, MaxOverlayY, false, true);
-                    }
+                    Color fillColor = GetActiveUnityColor(ModSettings.Current.DefaultOpacity * 0.75f);
+                    overlay.DrawQuad(cameraInfo, _previewMaskTex, fillColor, _previewMaskQuad, MinOverlayY, MaxOverlayY, false, true);
                 }
             }
 
@@ -720,18 +859,69 @@ namespace PolyDistrict.Tools
             {
                 Vec2 last = _draftVertices[_draftVertices.Count - 1];
                 Vector3 lastV = new Vector3(last.X, 0f, last.Z);
-                Color rubberColor = _draftWouldIntersect
-                    ? new Color(1f, 0.2f, 0.2f, 0.95f)
-                    : (_currentSnap.Kind == SnapKind.Angle ? new Color(1f, 0.92f, 0.25f, 0.95f) : lineColor);
-                overlay.DrawSegment(cameraInfo, rubberColor, new Segment3(lastV, _cursorWorldPos), 2.5f, 8f, MinOverlayY, MaxOverlayY, false, true);
 
-                if (_draftVertices.Count >= 3 && _currentSnap.Kind != SnapKind.CloseLoop)
+                if (_curveMode && _hasCurveControlPoint)
                 {
-                    Vector3 firstV = new Vector3(_draftVertices[0].X, 0f, _draftVertices[0].Z);
-                    Color closePreview = new Color(lineColor.r, lineColor.g, lineColor.b, 0.35f);
-                    overlay.DrawSegment(cameraInfo, closePreview, new Segment3(_cursorWorldPos, firstV), 2.0f, 10f, MinOverlayY, MaxOverlayY, false, true);
+                    Vector3 ctrlV = new Vector3(_curveControlPoint.X, 0f, _curveControlPoint.Z);
+                    Color guideCol = new Color(0.75f, 0.90f, 1f, 0.40f);
+                    overlay.DrawSegment(cameraInfo, guideCol, new Segment3(lastV, ctrlV), 1.5f, 6f, MinOverlayY, MaxOverlayY, false, true);
+                    overlay.DrawSegment(cameraInfo, guideCol, new Segment3(ctrlV, _cursorWorldPos), 1.5f, 6f, MinOverlayY, MaxOverlayY, false, true);
+                    overlay.DrawCircle(cameraInfo, new Color(0.45f, 0.95f, 1f, 0.95f), ctrlV, 5.5f, MinOverlayY, MaxOverlayY, false, true);
+
+                    Color curveCol = _draftWouldIntersect
+                        ? new Color(1f, 0.2f, 0.2f, 0.95f)
+                        : (_currentSnap.Kind == SnapKind.Angle ? new Color(1f, 0.92f, 0.25f, 0.95f) : lineColor);
+
+                    if (_previewCurvePoints != null && _previewCurvePoints.Length > 0)
+                    {
+                        Vector3 segStart = lastV;
+                        for (int i = 0; i < _previewCurvePoints.Length; i++)
+                        {
+                            Vector3 segEnd = new Vector3(_previewCurvePoints[i].X, 0f, _previewCurvePoints[i].Z);
+                            overlay.DrawSegment(cameraInfo, curveCol, new Segment3(segStart, segEnd), 2.8f, 0f, MinOverlayY, MaxOverlayY, false, true);
+                            segStart = segEnd;
+                        }
+                    }
+
+                    if (_draftVertices.Count >= 3 && _currentSnap.Kind != SnapKind.CloseLoop)
+                    {
+                        Vector3 firstV = new Vector3(_draftVertices[0].X, 0f, _draftVertices[0].Z);
+                        Color closePreview = new Color(lineColor.r, lineColor.g, lineColor.b, 0.35f);
+                        overlay.DrawSegment(cameraInfo, closePreview, new Segment3(_cursorWorldPos, firstV), 2.0f, 10f, MinOverlayY, MaxOverlayY, false, true);
+                    }
+                }
+                else
+                {
+                    Color rubberColor = _draftWouldIntersect
+                        ? new Color(1f, 0.2f, 0.2f, 0.95f)
+                        : (_currentSnap.Kind == SnapKind.Angle ? new Color(1f, 0.92f, 0.25f, 0.95f) : lineColor);
+                    overlay.DrawSegment(cameraInfo, rubberColor, new Segment3(lastV, _cursorWorldPos), 2.5f, 8f, MinOverlayY, MaxOverlayY, false, true);
+
+                    if (_draftVertices.Count >= 3 && _currentSnap.Kind != SnapKind.CloseLoop)
+                    {
+                        Vector3 firstV = new Vector3(_draftVertices[0].X, 0f, _draftVertices[0].Z);
+                        Color closePreview = new Color(lineColor.r, lineColor.g, lineColor.b, 0.35f);
+                        overlay.DrawSegment(cameraInfo, closePreview, new Segment3(_cursorWorldPos, firstV), 2.0f, 10f, MinOverlayY, MaxOverlayY, false, true);
+                    }
                 }
             }
+        }
+
+        private Vec2[] BuildDrawFillPreviewVerts()
+        {
+            if (_curveMode && _hasCurveControlPoint && _previewCurvePoints != null && _previewCurvePoints.Length > 0 && !_draftWouldIntersect)
+            {
+                bool closing = _draftVertices.Count >= 2 && _currentSnap.Kind == SnapKind.CloseLoop;
+                int extra = closing ? _previewCurvePoints.Length - 1 : _previewCurvePoints.Length;
+                if (_draftVertices.Count + extra >= 3)
+                {
+                    var verts = new Vec2[_draftVertices.Count + extra];
+                    for (int i = 0; i < _draftVertices.Count; i++) verts[i] = _draftVertices[i];
+                    for (int i = 0; i < extra; i++) verts[_draftVertices.Count + i] = _previewCurvePoints[i];
+                    return verts;
+                }
+            }
+            return _draftVertices.Count >= 3 ? _draftVertices.ToArray() : null;
         }
 
         private void RenderEditPreview(OverlayEffect overlay, RenderManager.CameraInfo cameraInfo)
@@ -867,7 +1057,23 @@ namespace PolyDistrict.Tools
                 if (_draftVertices.Count == 0)
                 {
                     string snapPart = _currentSnap.Kind != SnapKind.None ? "\nSnap: " + _currentSnap.Label : "";
-                    text = "Custom Polygon Zone: Click to start" + snapPart;
+                    text = (_curveMode ? "Curve Mode: Click start point" : "Custom Polygon Zone: Click to start") + snapPart;
+                }
+                else if (_curveMode)
+                {
+                    string snapPart = _currentSnap.Kind != SnapKind.None ? "\nSnap: " + _currentSnap.Label : "\nHold Shift: 5 deg / 90 deg snap";
+                    string warn = _draftWouldIntersect ? "\n[Invalid: self-intersecting]" : "";
+                    if (!_hasCurveControlPoint)
+                    {
+                        text = "Curve Mode (" + _draftVertices.Count + " pts): Click bend point" +
+                               (_draftVertices.Count >= 3 ? "\nDouble-Click or Enter: finish" : "") +
+                               "\nRight-Click: undo last curve" + snapPart;
+                    }
+                    else
+                    {
+                        text = "Curve Mode: Click curve end point" +
+                               "\nRight-Click: cancel bend | Snap start to close" + snapPart + warn;
+                    }
                 }
                 else
                 {
@@ -894,6 +1100,9 @@ namespace PolyDistrict.Tools
         private void ClearDraftAndEditSelection()
         {
             _draftVertices.Clear();
+            _draftStrokeVertexCounts.Clear();
+            _hasCurveControlPoint = false;
+            _previewCurvePoints = null;
             _draftWouldIntersect = false;
             _selectedZoneId = -1;
             _hoveredZoneId = -1;

@@ -45,7 +45,8 @@ namespace PolyDistrict.Managers
             float outlineThickness,
             float outlineDash,
             out CustomZoneData created,
-            out string error)
+            out string error,
+            PolicySet initialPolicies = default(PolicySet))
         {
             created = null;
             error = null;
@@ -67,8 +68,23 @@ namespace PolyDistrict.Managers
                     : optionalName.Trim();
                 created = new CustomZoneData(
                     id, name, polygon, color.r, color.g, color.b, alpha, true, districtType,
-                    showOutline, outlineColor.r, outlineColor.g, outlineColor.b, 235, outlineThickness, outlineDash);
+                    showOutline, outlineColor.r, outlineColor.g, outlineColor.b, 235, outlineThickness, outlineDash, initialPolicies);
                 _zones.Add(created);
+                PublishSnapshotLocked();
+            }
+
+            RaiseZonesChanged();
+            return true;
+        }
+
+        public bool TryUpdateZonePolicies(int id, PolicySet newPolicies)
+        {
+            lock (_lock)
+            {
+                int idx = FindIndexLocked(id);
+                if (idx < 0) return false;
+                if (_zones[idx].Policies == newPolicies) return true;
+                _zones[idx] = _zones[idx].WithPolicies(newPolicies);
                 PublishSnapshotLocked();
             }
 

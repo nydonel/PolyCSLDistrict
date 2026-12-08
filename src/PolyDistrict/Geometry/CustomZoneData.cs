@@ -34,6 +34,9 @@ namespace PolyDistrict.Geometry
         public readonly float OutlineThickness;
         public readonly float OutlineDash;
 
+        // Zone policies
+        public readonly PolicySet Policies;
+
         public CustomZoneData(
             int id,
             string name,
@@ -50,7 +53,8 @@ namespace PolyDistrict.Geometry
             byte? outlineB = null,
             byte outlineA = 235,
             float outlineThickness = DefaultOutlineThickness,
-            float outlineDash = DefaultOutlineDash)
+            float outlineDash = DefaultOutlineDash,
+            PolicySet policies = default(PolicySet))
             : this(
                 id,
                 name,
@@ -68,7 +72,8 @@ namespace PolyDistrict.Geometry
                 outlineB ?? BrightenChannel(b),
                 outlineA,
                 ClampThickness(outlineThickness),
-                ClampDash(outlineDash))
+                ClampDash(outlineDash),
+                policies)
         {
         }
 
@@ -90,7 +95,8 @@ namespace PolyDistrict.Geometry
             byte outlineB,
             byte outlineA,
             float outlineThickness,
-            float outlineDash)
+            float outlineDash,
+            PolicySet policies)
         {
             Id = id;
             DistrictType = districtType;
@@ -110,27 +116,28 @@ namespace PolyDistrict.Geometry
             OutlineA = outlineA;
             OutlineThickness = outlineThickness;
             OutlineDash = outlineDash;
+            Policies = policies;
         }
 
         public CustomZoneData WithPolygon(Polygon2D newPolygon)
         {
             return new CustomZoneData(
                 Id, Name, newPolygon, R, G, B, A, Visible, DistrictType,
-                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash);
+                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash, Policies);
         }
 
         public CustomZoneData WithColor(byte r, byte g, byte b, byte a)
         {
             return new CustomZoneData(
                 Id, Name, DistrictType, Polygon, Triangles, LabelAnchor, r, g, b, a, Visible,
-                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash);
+                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash, Policies);
         }
 
         public CustomZoneData WithOutline(bool showOutline, byte outlineR, byte outlineG, byte outlineB, byte outlineA, float thickness, float dash)
         {
             return new CustomZoneData(
                 Id, Name, DistrictType, Polygon, Triangles, LabelAnchor, R, G, B, A, Visible,
-                showOutline, outlineR, outlineG, outlineB, outlineA, ClampThickness(thickness), ClampDash(dash));
+                showOutline, outlineR, outlineG, outlineB, outlineA, ClampThickness(thickness), ClampDash(dash), Policies);
         }
 
         public CustomZoneData WithName(string newName)
@@ -140,14 +147,21 @@ namespace PolyDistrict.Geometry
                 : newName.Trim();
             return new CustomZoneData(
                 Id, safe, DistrictType, Polygon, Triangles, LabelAnchor, R, G, B, A, Visible,
-                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash);
+                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash, Policies);
         }
 
         public CustomZoneData WithDistrictType(CustomDistrictType newType)
         {
             return new CustomZoneData(
                 Id, Name, newType, Polygon, Triangles, LabelAnchor, R, G, B, A, Visible,
-                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash);
+                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash, Policies);
+        }
+
+        public CustomZoneData WithPolicies(PolicySet newPolicies)
+        {
+            return new CustomZoneData(
+                Id, Name, DistrictType, Polygon, Triangles, LabelAnchor, R, G, B, A, Visible,
+                ShowOutline, OutlineR, OutlineG, OutlineB, OutlineA, OutlineThickness, OutlineDash, newPolicies);
         }
 
         public static byte BrightenChannel(byte c)

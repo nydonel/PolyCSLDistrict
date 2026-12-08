@@ -7,12 +7,12 @@ namespace PolyDistrict.Serialization
 {
     /// <summary>
     /// Versioned, engine-independent binary codec for standalone CustomZoneData lists.
-    /// Backward-compatible with v1 (basic zones), v2 (+district type), and v3 (+outline style).
+    /// Backward-compatible with v1 (basic zones), v2 (+district type), v3 (+outline style), and v4 (+policies).
     /// </summary>
     public static class CustomZoneCodec
     {
         public const uint Magic = 0x4E5A4C50; // "PLZN"
-        public const ushort FormatVersion = 3;
+        public const ushort FormatVersion = 4;
         private const int MaxZoneCount = 4096;
         private const int MaxVertexCount = 4096;
 
@@ -54,6 +54,12 @@ namespace PolyDistrict.Serialization
                     bw.Write(z.OutlineA);
                     bw.Write(z.OutlineThickness);
                     bw.Write(z.OutlineDash);
+
+                    // v4 policy bitmasks
+                    bw.Write(z.Policies.Services);
+                    bw.Write(z.Policies.Taxation);
+                    bw.Write(z.Policies.CityPlanning);
+                    bw.Write(z.Policies.Park);
 
                     Vec2[] verts = z.Polygon.Vertices;
                     bw.Write(verts.Length);
@@ -129,6 +135,16 @@ namespace PolyDistrict.Serialization
                             oDash = br.ReadSingle();
                         }
 
+                        PolicySet policies = PolicySet.Empty;
+                        if (version >= 4)
+                        {
+                            uint srv = br.ReadUInt32();
+                            uint tax = br.ReadUInt32();
+                            uint cp = br.ReadUInt32();
+                            uint park = br.ReadUInt32();
+                            policies = new PolicySet(srv, tax, cp, park);
+                        }
+
                         int vCount = br.ReadInt32();
                         if (vCount < 3 || vCount > MaxVertexCount) return false;
 
@@ -149,7 +165,7 @@ namespace PolyDistrict.Serialization
                         {
                             payload.Zones.Add(new CustomZoneData(
                                 id, name, new Polygon2D(verts), r, g, b, a, visible, districtType,
-                                showOutline, oR, oG, oB, oA, oThick, oDash));
+                                showOutline, oR, oG, oB, oA, oThick, oDash, policies));
                         }
                     }
 

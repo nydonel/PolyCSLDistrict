@@ -32,6 +32,8 @@ namespace PolyDistrict.UI
         private static UIButton _alwaysShowBtn;
         private static UIButton _labelsBtn;
         private static UIButton _typeSubBtn;
+        private static UIButton _policiesBtn;
+        private static UIButton _curveBtn;
 
         private static UIDropDown _typeDropdown;
         private static UITextField _nameField;
@@ -60,6 +62,11 @@ namespace PolyDistrict.UI
         private static UILabel _fontSizeValueLabel;
         private static UILabel _zoneCountLabel;
 
+        // Floating policy icons controls
+        private static UIButton _policyIconsBtn;
+        private static UISlider _iconOpacitySlider;
+        private static UILabel _iconOpacityValueLabel;
+
         private static bool _suppressCallbacks;
         private static bool _zoneEventSubscribed;
         private static bool _toolEventSubscribed;
@@ -70,6 +77,9 @@ namespace PolyDistrict.UI
         private static bool _buttonDragged;
         private static Vector2 _dragStartGuiMouse;
         private static Vector3 _dragStartButtonPos;
+
+        internal static Vector3 ToolPanelAbsolutePosition => _toolPanel != null ? _toolPanel.absolutePosition : Vector3.zero;
+        internal static Vector2 ToolPanelSize => _toolPanel != null ? _toolPanel.size : new Vector2(468f, 458f);
 
         public static void Install()
         {
@@ -83,6 +93,7 @@ namespace PolyDistrict.UI
             GameFontCatalog.Refresh();
             CreateFloatingIconButton(view);
             CreateToolPanel(view);
+            CustomPoliciesPanel.Install(view);
             SubscribeEvents();
             RefreshUI();
             Debug.Log("[PolyDistrict] Custom Districts UI installed.");
@@ -91,6 +102,7 @@ namespace PolyDistrict.UI
         public static void Uninstall()
         {
             UnsubscribeEvents();
+            CustomPoliciesPanel.Uninstall();
 
             if (_colorPicker != null)
             {
@@ -116,6 +128,8 @@ namespace PolyDistrict.UI
             _alwaysShowBtn = null;
             _labelsBtn = null;
             _typeSubBtn = null;
+            _policiesBtn = null;
+            _curveBtn = null;
             _typeDropdown = null;
             _nameField = null;
             _infillTargetBtn = null;
@@ -134,6 +148,9 @@ namespace PolyDistrict.UI
             _fontSizeSlider = null;
             _fontSizeValueLabel = null;
             _zoneCountLabel = null;
+            _policyIconsBtn = null;
+            _iconOpacitySlider = null;
+            _iconOpacityValueLabel = null;
             _lastSyncedSelectedZoneId = -1;
             _editingOutlineColor = false;
         }
@@ -152,6 +169,7 @@ namespace PolyDistrict.UI
                 ClampPanelToScreen();
                 _toolPanel.isVisible = true;
             }
+            CustomPoliciesPanel.SyncVisibilityWithMainPanel(true);
             RefreshUI();
         }
 
@@ -161,6 +179,7 @@ namespace PolyDistrict.UI
             {
                 _toolPanel.isVisible = false;
             }
+            CustomPoliciesPanel.SyncVisibilityWithMainPanel(false);
             RefreshUI();
         }
 
@@ -170,6 +189,7 @@ namespace PolyDistrict.UI
             if (currentlyOpen)
             {
                 if (_toolPanel != null) _toolPanel.isVisible = false;
+                CustomPoliciesPanel.SyncVisibilityWithMainPanel(false);
                 CustomPolygonTool.Deactivate();
             }
             else
@@ -180,6 +200,7 @@ namespace PolyDistrict.UI
                     _toolPanel.isVisible = true;
                 }
                 CustomPolygonTool.Activate();
+                CustomPoliciesPanel.SyncVisibilityWithMainPanel(true);
             }
             RefreshUI();
         }
@@ -298,7 +319,7 @@ namespace PolyDistrict.UI
             if (_toolPanel == null) return;
 
             const float panelW = 468f;
-            const float panelH = 420f;
+            const float panelH = 458f;
 
             _toolPanel.name = PanelName;
             _toolPanel.atlas = view.defaultAtlas;
@@ -317,11 +338,11 @@ namespace PolyDistrict.UI
             float py = s.PanelPosY >= 0f ? s.PanelPosY : Mathf.Max(20f, screen.y - panelH - 130f);
             _toolPanel.absolutePosition = ClampToScreen(px, py, panelW, panelH, screen);
 
-            // Title bar + drag handle
+            // Title bar + drag handle (leaves Policies, Curve, and Close buttons clickable)
             UIDragHandle drag = _toolPanel.AddUIComponent<UIDragHandle>();
             drag.target = _toolPanel;
             drag.constrainToScreen = true;
-            drag.size = new Vector2(panelW - 36f, 32f);
+            drag.size = new Vector2(154f, 32f);
             drag.relativePosition = new Vector3(0f, 0f);
             drag.eventMouseUp += (c, p) =>
             {
@@ -330,11 +351,36 @@ namespace PolyDistrict.UI
                 ModSettings.Current.Save();
             };
 
-            UILabel title = CreateLabel(view, _toolPanel, "Custom Districts", 14f, 8f, 180f, 20f, 0.95f);
+            UILabel title = CreateLabel(view, _toolPanel, "Custom Districts", 14f, 8f, 146f, 20f, 0.95f);
             title.textColor = new Color32(220, 238, 255, 255);
             title.isInteractive = false;
 
-            _zoneCountLabel = CreateLabel(view, _toolPanel, "0 zones", panelW - 140f, 9f, 96f, 18f, 0.8f);
+            _policiesBtn = CreateButton(view, _toolPanel, "Policies", 160f, 5f, 96f, 22f, "Open / Hide Policies Panel", () =>
+            {
+                CustomPoliciesPanel.ToggleFromButton();
+                RefreshUI();
+            });
+            _policiesBtn.textScale = 0.72f;
+
+            _curveBtn = CreateButton(view, _toolPanel, "Curve", 260f, 5f, 74f, 22f, "Toggle Curved Edge Drawing Mode (Quadratic Bezier)", () =>
+            {
+                if (CustomPolygonTool.Instance != null)
+                {
+                    if (CustomPolygonTool.Instance.Mode != CustomToolMode.Draw)
+                    {
+                        CustomPolygonTool.Instance.Mode = CustomToolMode.Draw;
+                        CustomPolygonTool.Instance.CurveMode = true;
+                    }
+                    else
+                    {
+                        CustomPolygonTool.Instance.CurveMode = !CustomPolygonTool.Instance.CurveMode;
+                    }
+                }
+                RefreshUI();
+            });
+            _curveBtn.textScale = 0.72f;
+
+            _zoneCountLabel = CreateLabel(view, _toolPanel, "0 zones", 338f, 9f, 90f, 18f, 0.8f);
             _zoneCountLabel.textAlignment = UIHorizontalAlignment.Right;
             _zoneCountLabel.textColor = new Color32(170, 190, 210, 255);
             _zoneCountLabel.isInteractive = false;
@@ -342,6 +388,7 @@ namespace PolyDistrict.UI
             UIButton closeBtn = CreateButton(view, _toolPanel, "X", panelW - 32f, 5f, 24f, 22f, "Close", () =>
             {
                 _toolPanel.isVisible = false;
+                CustomPoliciesPanel.SyncVisibilityWithMainPanel(false);
                 CustomPolygonTool.Deactivate();
                 RefreshUI();
             });
@@ -352,37 +399,31 @@ namespace PolyDistrict.UI
 
             // Section 1: Mode & Layer Toggles
             float y = 41f;
-            _drawBtn = CreateButton(view, _toolPanel, "Draw", 12f, y, 66f, 26f, "Draw Polygon (Hold Shift for 5/90 deg snap)", () =>
+            _drawBtn = CreateButton(view, _toolPanel, "Draw", 12f, y, 72f, 26f, "Draw Polygon (Hold Shift for 5/90 deg snap)", () =>
             {
                 if (CustomPolygonTool.Instance != null) CustomPolygonTool.Instance.Mode = CustomToolMode.Draw;
                 RefreshUI();
             });
-            _editBtn = CreateButton(view, _toolPanel, "Edit", 82f, y, 66f, 26f, "Select & Reshape Zones", () =>
+            _editBtn = CreateButton(view, _toolPanel, "Edit", 88f, y, 72f, 26f, "Select & Reshape Zones", () =>
             {
                 if (CustomPolygonTool.Instance != null) CustomPolygonTool.Instance.Mode = CustomToolMode.Edit;
                 RefreshUI();
             });
-            _deleteBtn = CreateButton(view, _toolPanel, "Delete", 152f, y, 68f, 26f, "Click a Zone to Delete", () =>
+            _deleteBtn = CreateButton(view, _toolPanel, "Delete", 164f, y, 76f, 26f, "Click a Zone to Delete", () =>
             {
                 if (CustomPolygonTool.Instance != null) CustomPolygonTool.Instance.Mode = CustomToolMode.Delete;
                 RefreshUI();
             });
 
-            _snapBtn = CreateButton(view, _toolPanel, "Snap", 236f, y, 62f, 26f, "Snap to Roads & Zone Edges (Alt to bypass)", () =>
+            _snapBtn = CreateButton(view, _toolPanel, "Snap", 256f, y, 88f, 26f, "Snap to Roads & Zone Edges (Alt to bypass)", () =>
             {
                 ModSettings.Current.EnableSnapping = !ModSettings.Current.EnableSnapping;
                 ModSettings.Current.Save();
                 RefreshUI();
             });
-            _alwaysShowBtn = CreateButton(view, _toolPanel, "Show Layer", 302f, y, 86f, 26f, "Keep Custom Zones Visible When Closed", () =>
+            _alwaysShowBtn = CreateButton(view, _toolPanel, "Show Layer", 348f, y, 108f, 26f, "Keep Custom Zones Visible When Closed", () =>
             {
                 ModSettings.Current.AlwaysShowLayer = !ModSettings.Current.AlwaysShowLayer;
-                ModSettings.Current.Save();
-                RefreshUI();
-            });
-            _labelsBtn = CreateButton(view, _toolPanel, "Labels", 392f, y, 64f, 26f, "Toggle Floating Zone Labels", () =>
-            {
-                ModSettings.Current.ShowLabels = !ModSettings.Current.ShowLabels;
                 ModSettings.Current.Save();
                 RefreshUI();
             });
@@ -641,6 +682,39 @@ namespace PolyDistrict.UI
                 ModSettings.Current.Save();
                 RefreshUI();
             });
+
+            AddDivider(view, _toolPanel, 12f, 413f, panelW - 24f);
+
+            // Section 6: Floating Labels & Policy Icons toggles + narrower Icon Opacity slider
+            y = 421f;
+            _labelsBtn = CreateButton(view, _toolPanel, "[x] Labels", 12f, y, 88f, 24f, "Show / Hide Floating Zone Labels", () =>
+            {
+                ModSettings.Current.ShowLabels = !ModSettings.Current.ShowLabels;
+                ModSettings.Current.Save();
+                RefreshUI();
+            });
+            _labelsBtn.textScale = 0.72f;
+
+            _policyIconsBtn = CreateButton(view, _toolPanel, "[x] Policy Icons", 104f, y, 110f, 24f, "Show / Hide Floating Policy Icons on Zones", () =>
+            {
+                ModSettings.Current.ShowPolicyIcons = !ModSettings.Current.ShowPolicyIcons;
+                ModSettings.Current.Save();
+                RefreshUI();
+            });
+            _policyIconsBtn.textScale = 0.72f;
+
+            CreateLabel(view, _toolPanel, "Icon Opacity", 222f, y + 3f, 82f, 16f, 0.74f).textColor = new Color32(195, 208, 220, 255);
+            _iconOpacityValueLabel = CreateLabel(view, _toolPanel, "100%", 418f, y + 3f, 38f, 16f, 0.74f);
+            _iconOpacityValueLabel.textAlignment = UIHorizontalAlignment.Right;
+
+            _iconOpacitySlider = CreateSlider(view, _toolPanel, 306f, y + 7f, 110f, 0.10f, 1.00f, 0.05f, ModSettings.Current.PolicyIconOpacity);
+            _iconOpacitySlider.eventValueChanged += (comp, val) =>
+            {
+                if (_suppressCallbacks) return;
+                ModSettings.Current.PolicyIconOpacity = Mathf.Clamp(val, 0.10f, 1.00f);
+                ModSettings.Current.Save();
+                RefreshUI();
+            };
         }
 
         private static void SetColorPickerTarget(bool outlineTarget)
@@ -816,8 +890,15 @@ namespace PolyDistrict.UI
 
             StyleToggle(_snapBtn, ModSettings.Current.EnableSnapping, new Color32(56, 178, 124, 255));
             StyleToggle(_alwaysShowBtn, ModSettings.Current.AlwaysShowLayer, new Color32(64, 168, 238, 255));
-            StyleToggle(_labelsBtn, ModSettings.Current.ShowLabels, new Color32(64, 168, 238, 255));
             StyleToggle(_typeSubBtn, ModSettings.Current.ShowTypeSubLabel, new Color32(64, 168, 238, 255));
+            StyleToggle(_curveBtn, tool != null && mode == CustomToolMode.Draw && tool.CurveMode, new Color32(56, 178, 124, 255));
+
+            if (_labelsBtn != null)
+            {
+                bool showLabels = ModSettings.Current.ShowLabels;
+                _labelsBtn.text = showLabels ? "[x] Labels" : "[ ] Labels";
+                StyleToggle(_labelsBtn, showLabels, new Color32(56, 178, 124, 255));
+            }
 
             StyleToggle(_infillTargetBtn, !_editingOutlineColor, new Color32(64, 168, 238, 255));
             StyleToggle(_outlineTargetBtn, _editingOutlineColor, new Color32(64, 168, 238, 255));
@@ -833,6 +914,14 @@ namespace PolyDistrict.UI
             {
                 int selId = tool != null ? tool.SelectedZoneId : -1;
                 CustomZoneData selected = selId > 0 ? CustomZoneManager.Instance.FindById(selId) : null;
+
+                if (_policiesBtn != null)
+                {
+                    PolicySet targetPolicies = selected != null ? selected.Policies : ModSettings.Current.ActivePolicies;
+                    int pCount = targetPolicies.ActiveCount;
+                    _policiesBtn.text = pCount > 0 ? ("Policies (" + pCount + ")") : "Policies";
+                    StyleToggle(_policiesBtn, CustomPoliciesPanel.IsVisible, new Color32(64, 168, 238, 255));
+                }
 
                 if (selected != null)
                 {
@@ -897,11 +986,26 @@ namespace PolyDistrict.UI
                 {
                     _fontSizeValueLabel.text = ModSettings.Current.LabelFontSize + "pt";
                 }
+
+                bool showIcons = ModSettings.Current.ShowPolicyIcons;
+                if (_policyIconsBtn != null)
+                {
+                    _policyIconsBtn.text = showIcons ? "[x] Policy Icons" : "[ ] Policy Icons";
+                    StyleToggle(_policyIconsBtn, showIcons, new Color32(56, 178, 124, 255));
+                }
+                if (_iconOpacitySlider != null) _iconOpacitySlider.value = ModSettings.Current.PolicyIconOpacity;
+                if (_iconOpacityValueLabel != null)
+                {
+                    _iconOpacityValueLabel.text = Mathf.RoundToInt(ModSettings.Current.PolicyIconOpacity * 100f) + "%";
+                }
             }
             finally
             {
                 _suppressCallbacks = false;
             }
+
+            CustomPoliciesPanel.SyncVisibilityWithMainPanel(_toolPanel.isVisible);
+            CustomPoliciesPanel.Refresh();
         }
 
         private static void AddDivider(UIView view, UIPanel parent, float x, float y, float w)

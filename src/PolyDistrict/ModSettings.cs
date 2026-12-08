@@ -15,6 +15,8 @@ namespace PolyDistrict
         public bool AlwaysShowLayer = true;
         public bool ShowLabels = true;
         public bool ShowTypeSubLabel = true;
+        public bool ShowPolicyIcons = true;
+        public float PolicyIconOpacity = 1.0f;
         public bool EnableSnapping = true;
         public bool SnapToRoads = true;
         public bool SnapToPolygons = true;
@@ -40,6 +42,12 @@ namespace PolyDistrict
         // Built-in game font customization
         public string LabelFontName = string.Empty;
         public int LabelFontSize = 15;
+
+        // Default policies for newly drawn zones
+        public uint DefaultPolicyServices = 0u;
+        public uint DefaultPolicyTaxation = 0u;
+        public uint DefaultPolicyCityPlanning = 0u;
+        public uint DefaultPolicyPark = 0u;
 
         // Saved screen coordinates (-1 = use default screen-relative position)
         public float ButtonPosX = -1f;
@@ -94,6 +102,19 @@ namespace PolyDistrict
             }
         }
 
+        [XmlIgnore]
+        public PolicySet ActivePolicies
+        {
+            get => new PolicySet(DefaultPolicyServices, DefaultPolicyTaxation, DefaultPolicyCityPlanning, DefaultPolicyPark);
+            set
+            {
+                DefaultPolicyServices = value.Services;
+                DefaultPolicyTaxation = value.Taxation;
+                DefaultPolicyCityPlanning = value.CityPlanning;
+                DefaultPolicyPark = value.Park;
+            }
+        }
+
         private static string SettingsFilePath => Path.Combine(DataLocation.localApplicationData, "PolyDistrict.xml");
 
         public static ModSettings Load()
@@ -111,6 +132,7 @@ namespace PolyDistrict
                             loaded.SnapRadius = Mathf.Clamp(loaded.SnapRadius, 4f, 32f);
                             loaded.DefaultOpacity = Mathf.Clamp(loaded.DefaultOpacity, 0.10f, 0.85f);
                             loaded.LabelFontSize = Mathf.Clamp(loaded.LabelFontSize, 10, 28);
+                            loaded.PolicyIconOpacity = Mathf.Clamp(loaded.PolicyIconOpacity, 0.10f, 1.0f);
                             loaded.DefaultOutlineThickness = CustomZoneData.ClampThickness(loaded.DefaultOutlineThickness);
                             loaded.DefaultOutlineDash = CustomZoneData.ClampDash(loaded.DefaultOutlineDash);
                             if (loaded.SelectedDistrictType < 0 || loaded.SelectedDistrictType >= CustomDistrictTypeInfo.AllTypes.Length)
