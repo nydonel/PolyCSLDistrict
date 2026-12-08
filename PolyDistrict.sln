@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PolyDistrict", "src\PolyDistrict\PolyDistrict.csproj", "{B6D7D4E2-8C2D-4C6D-9B31-0F77B3A91C01}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PolyDistrict.Tests", "tests\PolyDistrict.Tests\PolyDistrict.Tests.csproj", "{D1B2B41A-4920-41F5-A8C1-6D9249B0E302}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B6D7D4E2-8C2D-4C6D-9B31-0F77B3A91C01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B6D7D4E2-8C2D-4C6D-9B31-0F77B3A91C01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B6D7D4E2-8C2D-4C6D-9B31-0F77B3A91C01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D7D4E2-8C2D-4C6D-9B31-0F77B3A91C01}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D1B2B41A-4920-41F5-A8C1-6D9249B0E302}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D1B2B41A-4920-41F5-A8C1-6D9249B0E302}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D1B2B41A-4920-41F5-A8C1-6D9249B0E302}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D1B2B41A-4920-41F5-A8C1-6D9249B0E302}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
