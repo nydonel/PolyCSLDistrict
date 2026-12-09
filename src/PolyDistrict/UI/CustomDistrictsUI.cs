@@ -30,7 +30,6 @@ namespace PolyDistrict.UI
         private static UIButton _deleteBtn;
         private static UIButton _snapBtn;
         private static UIButton _alwaysShowBtn;
-        private static UIButton _labelsBtn;
         private static UIButton _typeSubBtn;
         private static UIButton _policiesBtn;
         private static UIButton _curveBtn;
@@ -49,7 +48,6 @@ namespace PolyDistrict.UI
         private static UILabel _opacityValueLabel;
 
         // Outlines section controls
-        private static UIButton _outlinesTickBtn;
         private static UISprite _outlineColorSwatch;
         private static UISlider _thicknessSlider;
         private static UILabel _thicknessValueLabel;
@@ -62,8 +60,15 @@ namespace PolyDistrict.UI
         private static UILabel _fontSizeValueLabel;
         private static UILabel _zoneCountLabel;
 
-        // Floating policy icons controls
-        private static UIButton _policyIconsBtn;
+        // Dedicated visibility icon row controls (Outline, Name, Fill, Policies) + Icon Opacity
+        private static UIButton _visOutlineBtn;
+        private static UISprite _visOutlineIcon;
+        private static UIButton _visNameBtn;
+        private static UISprite _visNameIcon;
+        private static UIButton _visFillBtn;
+        private static UISprite _visFillIcon;
+        private static UIButton _visPolicyBtn;
+        private static UISprite _visPolicyIcon;
         private static UISlider _iconOpacitySlider;
         private static UILabel _iconOpacityValueLabel;
 
@@ -79,7 +84,7 @@ namespace PolyDistrict.UI
         private static Vector3 _dragStartButtonPos;
 
         internal static Vector3 ToolPanelAbsolutePosition => _toolPanel != null ? _toolPanel.absolutePosition : Vector3.zero;
-        internal static Vector2 ToolPanelSize => _toolPanel != null ? _toolPanel.size : new Vector2(468f, 458f);
+        internal static Vector2 ToolPanelSize => _toolPanel != null ? _toolPanel.size : new Vector2(468f, 492f);
 
         public static void Install()
         {
@@ -91,7 +96,10 @@ namespace PolyDistrict.UI
             }
 
             GameFontCatalog.Refresh();
-            CreateFloatingIconButton(view);
+            if (!UnifiedUIIntegration.TryRegister(SetCustomDistrictsMode))
+            {
+                CreateFloatingIconButton(view);
+            }
             CreateToolPanel(view);
             CustomPoliciesPanel.Install(view);
             SubscribeEvents();
@@ -103,6 +111,7 @@ namespace PolyDistrict.UI
         {
             UnsubscribeEvents();
             CustomPoliciesPanel.Uninstall();
+            UnifiedUIIntegration.Unregister();
 
             if (_colorPicker != null)
             {
@@ -126,7 +135,6 @@ namespace PolyDistrict.UI
             _deleteBtn = null;
             _snapBtn = null;
             _alwaysShowBtn = null;
-            _labelsBtn = null;
             _typeSubBtn = null;
             _policiesBtn = null;
             _curveBtn = null;
@@ -138,7 +146,6 @@ namespace PolyDistrict.UI
             _hexLabel = null;
             _opacitySlider = null;
             _opacityValueLabel = null;
-            _outlinesTickBtn = null;
             _outlineColorSwatch = null;
             _thicknessSlider = null;
             _thicknessValueLabel = null;
@@ -148,7 +155,14 @@ namespace PolyDistrict.UI
             _fontSizeSlider = null;
             _fontSizeValueLabel = null;
             _zoneCountLabel = null;
-            _policyIconsBtn = null;
+            _visOutlineBtn = null;
+            _visOutlineIcon = null;
+            _visNameBtn = null;
+            _visNameIcon = null;
+            _visFillBtn = null;
+            _visFillIcon = null;
+            _visPolicyBtn = null;
+            _visPolicyIcon = null;
             _iconOpacitySlider = null;
             _iconOpacityValueLabel = null;
             _lastSyncedSelectedZoneId = -1;
@@ -186,7 +200,12 @@ namespace PolyDistrict.UI
         private static void ToggleCustomDistrictsMode()
         {
             bool currentlyOpen = _toolPanel != null && _toolPanel.isVisible && CustomPolygonTool.IsToolActive;
-            if (currentlyOpen)
+            SetCustomDistrictsMode(!currentlyOpen);
+        }
+
+        private static void SetCustomDistrictsMode(bool open)
+        {
+            if (!open)
             {
                 if (_toolPanel != null) _toolPanel.isVisible = false;
                 CustomPoliciesPanel.SyncVisibilityWithMainPanel(false);
@@ -319,7 +338,7 @@ namespace PolyDistrict.UI
             if (_toolPanel == null) return;
 
             const float panelW = 468f;
-            const float panelH = 458f;
+            const float panelH = 492f;
 
             _toolPanel.name = PanelName;
             _toolPanel.atlas = view.defaultAtlas;
@@ -536,16 +555,33 @@ namespace PolyDistrict.UI
             });
             matchBtn.textScale = 0.72f;
 
-            // 7 Quick Type Preset Swatches
-            for (int i = 0; i < CustomDistrictTypeInfo.AllTypes.Length; i++)
+            // Quick Preset Swatches (all district types + Neutral Gray #BAD0DB)
+            int typeCount = CustomDistrictTypeInfo.AllTypes.Length;
+            int totalSwatches = typeCount + 1;
+            const float swatchW = 23f;
+            const float swatchPitch = 26f;
+
+            for (int i = 0; i < totalSwatches; i++)
             {
-                CustomDistrictType dt = CustomDistrictTypeInfo.AllTypes[i];
-                Color32 preset = CustomZoneManager.GetDefaultTypeColor(dt);
+                Color32 preset;
+                string presetTooltip;
+                if (i < typeCount)
+                {
+                    CustomDistrictType dt = CustomDistrictTypeInfo.AllTypes[i];
+                    preset = CustomZoneManager.GetDefaultTypeColor(dt);
+                    presetTooltip = CustomDistrictTypeInfo.GetDisplayName(dt) + " colour preset";
+                }
+                else
+                {
+                    preset = new Color32(0xBA, 0xD0, 0xDB, 255); // #BAD0DB Neutral Gray
+                    presetTooltip = "Neutral Gray (#BAD0DB) colour preset";
+                }
+
                 UIButton sw = _toolPanel.AddUIComponent<UIButton>();
                 sw.atlas = view.defaultAtlas;
-                sw.size = new Vector2(28f, 20f);
-                sw.relativePosition = new Vector3(220f + i * 33f, y + 66f);
-                sw.tooltip = CustomDistrictTypeInfo.GetDisplayName(dt) + " colour preset";
+                sw.size = new Vector2(swatchW, 20f);
+                sw.relativePosition = new Vector3(220f + i * swatchPitch, y + 66f);
+                sw.tooltip = presetTooltip;
                 sw.normalBgSprite = "GenericPanel";
                 sw.hoveredBgSprite = "GenericPanel";
                 sw.pressedBgSprite = "GenericPanel";
@@ -591,33 +627,25 @@ namespace PolyDistrict.UI
 
             AddDivider(view, _toolPanel, 12f, 274f, panelW - 24f);
 
-            // Section 4: Outlines (tick option on by default, colour swatch, thickness, dash)
+            // Section 4: Outlines styling (colour swatch, thickness, dash; visibility is in the icon row below)
             y = 282f;
-            _outlinesTickBtn = CreateButton(view, _toolPanel, "[x] Outlines", 12f, y, 96f, 24f, "Enable / Disable Polygon Outlines", () =>
-            {
-                bool current = GetEffectiveShowOutline();
-                bool next = !current;
-                ModSettings.Current.DefaultShowOutline = next;
-                ModSettings.Current.Save();
-                PushOutlineToSelection(next, GetEffectiveOutlineColor(), GetEffectiveOutlineThickness(), GetEffectiveOutlineDash());
-                RefreshUI();
-            });
+            CreateLabel(view, _toolPanel, "Outline", 14f, y + 4f, 52f, 16f, 0.78f).textColor = new Color32(195, 208, 220, 255);
 
             _outlineColorSwatch = _toolPanel.AddUIComponent<UISprite>();
             _outlineColorSwatch.atlas = view.defaultAtlas;
             _outlineColorSwatch.spriteName = "GenericPanel";
             _outlineColorSwatch.size = new Vector2(24f, 24f);
-            _outlineColorSwatch.relativePosition = new Vector3(114f, y);
+            _outlineColorSwatch.relativePosition = new Vector3(70f, y);
             _outlineColorSwatch.tooltip = "Click to pick Outline Colour";
             _outlineColorSwatch.isInteractive = true;
             _outlineColorSwatch.eventClick += (c, p) => SetColorPickerTarget(true);
 
             // Thickness slider
-            CreateLabel(view, _toolPanel, "Thickness", 150f, y - 2f, 70f, 16f, 0.75f).textColor = new Color32(195, 208, 220, 255);
-            _thicknessValueLabel = CreateLabel(view, _toolPanel, "3.0m", 252f, y - 2f, 44f, 16f, 0.75f);
+            CreateLabel(view, _toolPanel, "Thickness", 110f, y - 2f, 70f, 16f, 0.75f).textColor = new Color32(195, 208, 220, 255);
+            _thicknessValueLabel = CreateLabel(view, _toolPanel, "3.0m", 228f, y - 2f, 44f, 16f, 0.75f);
             _thicknessValueLabel.textAlignment = UIHorizontalAlignment.Right;
 
-            _thicknessSlider = CreateSlider(view, _toolPanel, 150f, y + 16f, 146f, 0.5f, 14.0f, 0.5f, ModSettings.Current.DefaultOutlineThickness);
+            _thicknessSlider = CreateSlider(view, _toolPanel, 110f, y + 16f, 162f, 0.5f, 14.0f, 0.5f, ModSettings.Current.DefaultOutlineThickness);
             _thicknessSlider.eventValueChanged += (comp, val) =>
             {
                 if (_suppressCallbacks) return;
@@ -629,11 +657,11 @@ namespace PolyDistrict.UI
             };
 
             // Dash slider
-            CreateLabel(view, _toolPanel, "Dash", 310f, y - 2f, 50f, 16f, 0.75f).textColor = new Color32(195, 208, 220, 255);
+            CreateLabel(view, _toolPanel, "Dash", 288f, y - 2f, 50f, 16f, 0.75f).textColor = new Color32(195, 208, 220, 255);
             _dashValueLabel = CreateLabel(view, _toolPanel, "Solid", 408f, y - 2f, 46f, 16f, 0.75f);
             _dashValueLabel.textAlignment = UIHorizontalAlignment.Right;
 
-            _dashSlider = CreateSlider(view, _toolPanel, 310f, y + 16f, 144f, 0f, 40f, 2f, ModSettings.Current.DefaultOutlineDash);
+            _dashSlider = CreateSlider(view, _toolPanel, 288f, y + 16f, 166f, 0f, 40f, 2f, ModSettings.Current.DefaultOutlineDash);
             _dashSlider.eventValueChanged += (comp, val) =>
             {
                 if (_suppressCallbacks) return;
@@ -685,29 +713,64 @@ namespace PolyDistrict.UI
 
             AddDivider(view, _toolPanel, 12f, 413f, panelW - 24f);
 
-            // Section 6: Floating Labels & Policy Icons toggles + narrower Icon Opacity slider
-            y = 421f;
-            _labelsBtn = CreateButton(view, _toolPanel, "[x] Labels", 12f, y, 88f, 24f, "Show / Hide Floating Zone Labels", () =>
-            {
-                ModSettings.Current.ShowLabels = !ModSettings.Current.ShowLabels;
-                ModSettings.Current.Save();
-                RefreshUI();
-            });
-            _labelsBtn.textScale = 0.72f;
+            // Section 6: Dedicated row of 4 icon toggle buttons (Outline, District Name, District Fill, District Policies)
+            y = 420f;
+            const float visBtnW = 106f;
+            const float visBtnH = 30f;
+            const float visGap = 6f;
 
-            _policyIconsBtn = CreateButton(view, _toolPanel, "[x] Policy Icons", 104f, y, 110f, 24f, "Show / Hide Floating Policy Icons on Zones", () =>
-            {
-                ModSettings.Current.ShowPolicyIcons = !ModSettings.Current.ShowPolicyIcons;
-                ModSettings.Current.Save();
-                RefreshUI();
-            });
-            _policyIconsBtn.textScale = 0.72f;
+            _visOutlineBtn = CreateIconToggleButton(
+                view, _toolPanel, ProceduralAtlas.OutlineToggleIconName,
+                12f, y, visBtnW, visBtnH,
+                "Toggle District Outlines",
+                out _visOutlineIcon,
+                () =>
+                {
+                    ModSettings.Current.ShowOutlinesLayer = !ModSettings.Current.ShowOutlinesLayer;
+                    ModSettings.Current.Save();
+                    RefreshUI();
+                });
 
-            CreateLabel(view, _toolPanel, "Icon Opacity", 222f, y + 3f, 82f, 16f, 0.74f).textColor = new Color32(195, 208, 220, 255);
-            _iconOpacityValueLabel = CreateLabel(view, _toolPanel, "100%", 418f, y + 3f, 38f, 16f, 0.74f);
-            _iconOpacityValueLabel.textAlignment = UIHorizontalAlignment.Right;
+            _visNameBtn = CreateIconToggleButton(
+                view, _toolPanel, ProceduralAtlas.NameToggleIconName,
+                12f + (visBtnW + visGap), y, visBtnW, visBtnH,
+                "Toggle District Names",
+                out _visNameIcon,
+                () =>
+                {
+                    ModSettings.Current.ShowLabels = !ModSettings.Current.ShowLabels;
+                    ModSettings.Current.Save();
+                    RefreshUI();
+                });
 
-            _iconOpacitySlider = CreateSlider(view, _toolPanel, 306f, y + 7f, 110f, 0.10f, 1.00f, 0.05f, ModSettings.Current.PolicyIconOpacity);
+            _visFillBtn = CreateIconToggleButton(
+                view, _toolPanel, ProceduralAtlas.FillToggleIconName,
+                12f + 2f * (visBtnW + visGap), y, visBtnW, visBtnH,
+                "Toggle District Fill",
+                out _visFillIcon,
+                () =>
+                {
+                    ModSettings.Current.ShowFillsLayer = !ModSettings.Current.ShowFillsLayer;
+                    ModSettings.Current.Save();
+                    RefreshUI();
+                });
+
+            _visPolicyBtn = CreateIconToggleButton(
+                view, _toolPanel, ProceduralAtlas.PolicyToggleIconName,
+                12f + 3f * (visBtnW + visGap), y, visBtnW, visBtnH,
+                "Toggle District Policy Icons",
+                out _visPolicyIcon,
+                () =>
+                {
+                    ModSettings.Current.ShowPolicyIcons = !ModSettings.Current.ShowPolicyIcons;
+                    ModSettings.Current.Save();
+                    RefreshUI();
+                });
+
+            // Section 7: Compact Policy Icon Opacity slider
+            y = 458f;
+            CreateLabel(view, _toolPanel, "Icon Opacity", 14f, y + 3f, 88f, 16f, 0.74f).textColor = new Color32(195, 208, 220, 255);
+            _iconOpacitySlider = CreateSlider(view, _toolPanel, 108f, y + 7f, 150f, 0.10f, 1.00f, 0.05f, ModSettings.Current.PolicyIconOpacity);
             _iconOpacitySlider.eventValueChanged += (comp, val) =>
             {
                 if (_suppressCallbacks) return;
@@ -715,6 +778,8 @@ namespace PolyDistrict.UI
                 ModSettings.Current.Save();
                 RefreshUI();
             };
+            _iconOpacityValueLabel = CreateLabel(view, _toolPanel, "100%", 264f, y + 3f, 42f, 16f, 0.74f);
+            _iconOpacityValueLabel.textAlignment = UIHorizontalAlignment.Left;
         }
 
         private static void SetColorPickerTarget(bool outlineTarget)
@@ -866,6 +931,7 @@ namespace PolyDistrict.UI
         public static void RefreshUI()
         {
             bool active = CustomPolygonTool.IsToolActive;
+            UnifiedUIIntegration.SetPressed(active);
             if (_toggleButton != null)
             {
                 _toggleButton.color = active
@@ -893,12 +959,10 @@ namespace PolyDistrict.UI
             StyleToggle(_typeSubBtn, ModSettings.Current.ShowTypeSubLabel, new Color32(64, 168, 238, 255));
             StyleToggle(_curveBtn, tool != null && mode == CustomToolMode.Draw && tool.CurveMode, new Color32(56, 178, 124, 255));
 
-            if (_labelsBtn != null)
-            {
-                bool showLabels = ModSettings.Current.ShowLabels;
-                _labelsBtn.text = showLabels ? "[x] Labels" : "[ ] Labels";
-                StyleToggle(_labelsBtn, showLabels, new Color32(56, 178, 124, 255));
-            }
+            StyleIconToggle(_visOutlineBtn, _visOutlineIcon, ModSettings.Current.ShowOutlinesLayer, "Toggle District Outlines");
+            StyleIconToggle(_visNameBtn, _visNameIcon, ModSettings.Current.ShowLabels, "Toggle District Names");
+            StyleIconToggle(_visFillBtn, _visFillIcon, ModSettings.Current.ShowFillsLayer, "Toggle District Fill");
+            StyleIconToggle(_visPolicyBtn, _visPolicyIcon, ModSettings.Current.ShowPolicyIcons, "Toggle District Policy Icons");
 
             StyleToggle(_infillTargetBtn, !_editingOutlineColor, new Color32(64, 168, 238, 255));
             StyleToggle(_outlineTargetBtn, _editingOutlineColor, new Color32(64, 168, 238, 255));
@@ -956,12 +1020,6 @@ namespace PolyDistrict.UI
                 }
 
                 // Outlines UI state
-                bool showOutlines = GetEffectiveShowOutline();
-                if (_outlinesTickBtn != null)
-                {
-                    _outlinesTickBtn.text = showOutlines ? "[x] Outlines" : "[ ] Outlines";
-                    StyleToggle(_outlinesTickBtn, showOutlines, new Color32(56, 178, 124, 255));
-                }
                 if (_outlineColorSwatch != null)
                 {
                     _outlineColorSwatch.color = GetEffectiveOutlineColor();
@@ -987,12 +1045,6 @@ namespace PolyDistrict.UI
                     _fontSizeValueLabel.text = ModSettings.Current.LabelFontSize + "pt";
                 }
 
-                bool showIcons = ModSettings.Current.ShowPolicyIcons;
-                if (_policyIconsBtn != null)
-                {
-                    _policyIconsBtn.text = showIcons ? "[x] Policy Icons" : "[ ] Policy Icons";
-                    StyleToggle(_policyIconsBtn, showIcons, new Color32(56, 178, 124, 255));
-                }
                 if (_iconOpacitySlider != null) _iconOpacitySlider.value = ModSettings.Current.PolicyIconOpacity;
                 if (_iconOpacityValueLabel != null)
                 {
@@ -1113,6 +1165,42 @@ namespace PolyDistrict.UI
             lbl.textScale = scale;
             lbl.textColor = new Color32(225, 232, 238, 255);
             return lbl;
+        }
+
+        private static UIButton CreateIconToggleButton(
+            UIView view,
+            UIPanel parent,
+            string spriteName,
+            float x,
+            float y,
+            float w,
+            float h,
+            string tooltip,
+            out UISprite iconSprite,
+            Action onClick)
+        {
+            UIButton btn = CreateButton(view, parent, string.Empty, x, y, w, h, tooltip, onClick);
+            const float iconSize = 24f;
+            iconSprite = btn.AddUIComponent<UISprite>();
+            iconSprite.atlas = ProceduralAtlas.GetOrCreate();
+            iconSprite.spriteName = spriteName;
+            iconSprite.size = new Vector2(iconSize, iconSize);
+            iconSprite.relativePosition = new Vector3((w - iconSize) * 0.5f, (h - iconSize) * 0.5f);
+            iconSprite.isInteractive = false;
+            return btn;
+        }
+
+        private static void StyleIconToggle(UIButton btn, UISprite icon, bool active, string baseTooltip)
+        {
+            if (btn == null) return;
+            StyleToggle(btn, active, new Color32(56, 178, 124, 255));
+            btn.tooltip = baseTooltip + (active ? " (On)" : " (Off)");
+            if (icon != null)
+            {
+                icon.color = active
+                    ? new Color32(255, 255, 255, 255)
+                    : new Color32(165, 172, 182, 140);
+            }
         }
 
         private static void StyleToggle(UIButton btn, bool active, Color32 activeColor)

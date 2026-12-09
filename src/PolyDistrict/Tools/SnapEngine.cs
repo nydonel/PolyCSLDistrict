@@ -40,22 +40,22 @@ namespace PolyDistrict.Tools
             bool bypassAlt)
         {
             ModSettings settings = ModSettings.Current;
-            if (bypassAlt || !settings.EnableSnapping)
-            {
-                return new SnapResult { Position = rawPos, Kind = SnapKind.None, Label = string.Empty };
-            }
-
             float radius = settings.SnapRadius;
 
-            // 1. Close-loop snap to vertex 0 of active draft
+            // 1. Close-loop snap to vertex 0 of active draft (always allowed, even when Snap is off)
             if (allowCloseLoop && draftVertices != null && draftVertices.Count >= 3)
             {
                 Vec2 first = draftVertices[0];
-                float closeR = radius * 1.15f;
+                float closeR = Mathf.Max(10f, radius) * 1.15f;
                 if (Vec2.DistanceSquared(rawPos, first) <= closeR * closeR)
                 {
                     return new SnapResult { Position = first, Kind = SnapKind.CloseLoop, Label = "Close Polygon" };
                 }
+            }
+
+            if (bypassAlt || !settings.EnableSnapping)
+            {
+                return new SnapResult { Position = rawPos, Kind = SnapKind.None, Label = string.Empty };
             }
 
             // 2. Existing custom zone vertices and edges

@@ -664,9 +664,9 @@ namespace PolyDistrict.Tools
             {
                 _currentSnap = SnapEngine.ComputeSnap(rawPos, _draftVertices, zones, true, alt);
 
-                if (_curveMode && _hasCurveControlPoint && _draftVertices.Count == 2 && !alt && ModSettings.Current.EnableSnapping)
+                if (_curveMode && _hasCurveControlPoint && _draftVertices.Count == 2)
                 {
-                    float closeR = ModSettings.Current.SnapRadius * 1.15f;
+                    float closeR = Mathf.Max(10f, ModSettings.Current.SnapRadius) * 1.15f;
                     if (Vec2.DistanceSquared(rawPos, _draftVertices[0]) <= closeR * closeR)
                     {
                         _currentSnap = new SnapResult { Position = _draftVertices[0], Kind = SnapKind.CloseLoop, Label = "Close Polygon" };

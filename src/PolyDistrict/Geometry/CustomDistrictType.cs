@@ -11,7 +11,8 @@ namespace PolyDistrict.Geometry
         IndustrialSite = 3,
         Bushland = 4,
         NaturePark = 5,
-        Park = 6
+        Park = 6,
+        CommercialZones = 7
     }
 
     public static class CustomDistrictTypeInfo
@@ -24,7 +25,8 @@ namespace PolyDistrict.Geometry
             CustomDistrictType.IndustrialSite,
             CustomDistrictType.Bushland,
             CustomDistrictType.NaturePark,
-            CustomDistrictType.Park
+            CustomDistrictType.Park,
+            CustomDistrictType.CommercialZones
         };
 
         public static readonly string[] DisplayNames = new[]
@@ -35,7 +37,8 @@ namespace PolyDistrict.Geometry
             "Industrial Site",
             "Bushland",
             "Nature Park",
-            "Park"
+            "Park",
+            "Commercial Zones"
         };
 
         public static string GetDisplayName(CustomDistrictType type)
@@ -55,6 +58,7 @@ namespace PolyDistrict.Geometry
                 case CustomDistrictType.Bushland: return "Bushland";
                 case CustomDistrictType.NaturePark: return "Nature Park";
                 case CustomDistrictType.Park: return "Park";
+                case CustomDistrictType.CommercialZones: return "Commercial";
                 default: return "Suburb";
             }
         }
@@ -80,6 +84,9 @@ namespace PolyDistrict.Geometry
                     return;
                 case CustomDistrictType.Park:
                     r = 122; g = 212; b = 76; // Bright Park Green
+                    return;
+                case CustomDistrictType.CommercialZones:
+                    r = 56; g = 118; b = 232; // Commercial Royal Blue
                     return;
                 default: // Suburbs / Neighbourhoods
                     r = 244; g = 176; b = 58; // Warm Neighbourhood Amber

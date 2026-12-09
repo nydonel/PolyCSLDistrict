@@ -180,6 +180,13 @@ namespace PolyDistrict.Rendering
             bool isEditMode = tool != null && LayerActiveFromTool && tool.Mode == CustomToolMode.Edit;
             bool isDeleteMode = tool != null && LayerActiveFromTool && tool.Mode == CustomToolMode.Delete;
             bool isDraggingSelected = tool != null && LayerActiveFromTool && tool.DraggingVertexIndex >= 0;
+            bool showFills = ModSettings.Current.ShowFillsLayer;
+            bool showOutlinesGlobal = ModSettings.Current.ShowOutlinesLayer;
+
+            if (!showFills && !showOutlinesGlobal && !isEditMode && !isDeleteMode)
+            {
+                return;
+            }
 
             for (int i = 0; i < zones.Length; i++)
             {
@@ -211,24 +218,30 @@ namespace PolyDistrict.Rendering
                     fillColor = new Color(r, g, b, a);
                 }
 
-                // 1. Clean borderless solid infill
-                overlay.DrawQuad(cameraInfo, entry.InfillTexture, fillColor, entry.WorldQuad, MinOverlayY, MaxOverlayY, false, true);
+                // 1. Clean borderless solid infill (respects global Fill toggle; delete hover still highlights target)
+                if (showFills || (hovered && isDeleteMode))
+                {
+                    overlay.DrawQuad(cameraInfo, entry.InfillTexture, fillColor, entry.WorldQuad, MinOverlayY, MaxOverlayY, false, true);
+                }
 
-                // 2. Outline rendering:
+                // 2. Outline rendering (respects global Outline toggle):
                 //    - Selected zone in Edit mode: hollow capsule DrawSegment edit style
                 //    - Normal view mode (and non-selected zones): crisp single line + circular vertex anchors
-                if (isEditMode && selected)
+                if (showOutlinesGlobal || (hovered && isDeleteMode))
                 {
-                    Color editOutlineColor = new Color(zone.OutlineR / 255f, zone.OutlineG / 255f, zone.OutlineB / 255f, 0.96f);
-                    float editThick = Mathf.Max(2.5f, zone.OutlineThickness);
-                    DrawEditCapsuleOutline(overlay, cameraInfo, zone.Polygon.Vertices, editOutlineColor, editThick, zone.OutlineDash);
-                }
-                else if (zone.ShowOutline && entry.OutlineTexture != null)
-                {
-                    Color outlineColor = hovered && isDeleteMode
-                        ? new Color(1f, 0.25f, 0.25f, 0.98f)
-                        : new Color(zone.OutlineR / 255f, zone.OutlineG / 255f, zone.OutlineB / 255f, zone.OutlineA / 255f);
-                    overlay.DrawQuad(cameraInfo, entry.OutlineTexture, outlineColor, entry.WorldQuad, MinOverlayY, MaxOverlayY, false, true);
+                    if (isEditMode && selected)
+                    {
+                        Color editOutlineColor = new Color(zone.OutlineR / 255f, zone.OutlineG / 255f, zone.OutlineB / 255f, 0.96f);
+                        float editThick = Mathf.Max(2.5f, zone.OutlineThickness);
+                        DrawEditCapsuleOutline(overlay, cameraInfo, zone.Polygon.Vertices, editOutlineColor, editThick, zone.OutlineDash);
+                    }
+                    else if (zone.ShowOutline && entry.OutlineTexture != null)
+                    {
+                        Color outlineColor = hovered && isDeleteMode
+                            ? new Color(1f, 0.25f, 0.25f, 0.98f)
+                            : new Color(zone.OutlineR / 255f, zone.OutlineG / 255f, zone.OutlineB / 255f, zone.OutlineA / 255f);
+                        overlay.DrawQuad(cameraInfo, entry.OutlineTexture, outlineColor, entry.WorldQuad, MinOverlayY, MaxOverlayY, false, true);
+                    }
                 }
             }
         }

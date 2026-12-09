@@ -13,6 +13,8 @@ namespace PolyDistrict
         private static ModSettings _current;
 
         public bool AlwaysShowLayer = true;
+        public bool ShowFillsLayer = true;
+        public bool ShowOutlinesLayer = true;
         public bool ShowLabels = true;
         public bool ShowTypeSubLabel = true;
         public bool ShowPolicyIcons = true;

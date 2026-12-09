@@ -17,7 +17,7 @@ namespace PolyDistrict.UI
     {
         private const string PanelName = "PolyDistrictPoliciesPanel";
         private const float PanelWidth = 436f;
-        private const float PanelHeight = 458f;
+        private const float PanelHeight = 492f;
 
         private sealed class PolicyButtonSlot
         {
@@ -129,7 +129,7 @@ namespace PolyDistrict.UI
             float scrollX = 12f;
             float scrollY = 95f;
             float scrollW = PanelWidth - 38f;
-            float scrollH = 320f;
+            float scrollH = 354f;
 
             _scrollPanel = _panel.AddUIComponent<UIScrollablePanel>();
             _scrollPanel.size = new Vector2(scrollW, scrollH);
@@ -142,13 +142,13 @@ namespace PolyDistrict.UI
 
             CreateScrollbar(view, _panel, _scrollPanel, scrollX + scrollW + 4f, scrollY, 12f, scrollH);
 
-            AddDivider(view, _panel, 12f, 419f, PanelWidth - 24f);
+            AddDivider(view, _panel, 12f, 453f, PanelWidth - 24f);
 
             // Footer
-            _footerSummaryLabel = CreateLabel(view, _panel, "Click a policy to toggle", 14f, 427f, 290f, 18f, 0.74f);
+            _footerSummaryLabel = CreateLabel(view, _panel, "Click a policy to toggle", 14f, 461f, 290f, 18f, 0.74f);
             _footerSummaryLabel.textColor = new Color32(175, 195, 215, 255);
 
-            _clearAllBtn = CreateButton(view, _panel, "Clear All", PanelWidth - 106f, 424f, 94f, 24f, "Disable all policies on target", ClearAllTargetPolicies);
+            _clearAllBtn = CreateButton(view, _panel, "Clear All", PanelWidth - 106f, 458f, 94f, 24f, "Disable all policies on target", ClearAllTargetPolicies);
             _clearAllBtn.color = new Color32(110, 62, 62, 255);
             _clearAllBtn.hoveredColor = new Color32(165, 76, 76, 255);
             _clearAllBtn.textScale = 0.75f;

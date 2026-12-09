@@ -59,10 +59,12 @@ namespace PolyDistrict.Tests
             Assert.True(CustomZoneCodec.TryDecode(data, out CustomZoneCodec.Payload decoded));
 
             Assert.Equal(id, decoded.NextId);
-            Assert.Equal(7, decoded.Zones.Count);
+            Assert.Equal(CustomDistrictTypeInfo.AllTypes.Length, decoded.Zones.Count);
+            Assert.Equal(CustomDistrictTypeInfo.AllTypes.Length, CustomDistrictTypeInfo.DisplayNames.Length);
 
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < CustomDistrictTypeInfo.AllTypes.Length; i++)
             {
+                Assert.Equal((CustomDistrictType)i, CustomDistrictTypeInfo.AllTypes[i]);
                 Assert.Equal(CustomDistrictTypeInfo.AllTypes[i], decoded.Zones[i].DistrictType);
                 Assert.Equal(zones[i].Name, decoded.Zones[i].Name);
                 Assert.Equal(zones[i].R, decoded.Zones[i].R);
