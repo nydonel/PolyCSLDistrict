@@ -15,5 +15,6 @@
   <ItemGroup>
     <Compile Include="..\..\src\PolyDistrict\Geometry\*.cs" Link="Linked\Geometry\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\PolyDistrict\Serialization\CustomZoneCodec.cs" Link="Linked\Serialization\CustomZoneCodec.cs" />
+    <Compile Include="..\..\src\PolyDistrict\Stats\DistrictStatsModel.cs" Link="Linked\Stats\DistrictStatsModel.cs" />
   </ItemGroup>
 </Project>

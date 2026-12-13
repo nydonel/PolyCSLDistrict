@@ -92,9 +92,35 @@ namespace PolyDistrict.Geometry
             out uint mergedTaxation,
             out uint mergedCityPlanning)
         {
+            return TryMergeDistrictPoliciesAt(
+                x,
+                z,
+                baseServices,
+                baseTaxation,
+                baseCityPlanning,
+                0u,
+                out mergedServices,
+                out mergedTaxation,
+                out mergedCityPlanning,
+                out _);
+        }
+
+        public bool TryMergeDistrictPoliciesAt(
+            float x,
+            float z,
+            uint baseServices,
+            uint baseTaxation,
+            uint baseCityPlanning,
+            uint baseSpecialization,
+            out uint mergedServices,
+            out uint mergedTaxation,
+            out uint mergedCityPlanning,
+            out uint mergedSpecialization)
+        {
             mergedServices = baseServices;
             mergedTaxation = baseTaxation;
             mergedCityPlanning = baseCityPlanning;
+            mergedSpecialization = baseSpecialization;
 
             if (!HasAnyDistrictPolicies || _buckets == null)
             {
@@ -120,6 +146,7 @@ namespace PolyDistrict.Geometry
                 mergedServices = PolicyMerger.ApplyServicesMask(mergedServices, p.Services);
                 mergedTaxation = PolicyMerger.ApplyTaxationMask(mergedTaxation, p.Taxation);
                 mergedCityPlanning = PolicyMerger.ApplyCityPlanningMask(mergedCityPlanning, p.CityPlanning);
+                mergedSpecialization = PolicyMerger.ApplySpecializationMask(mergedSpecialization, p.Specialization);
             }
 
             return matched;

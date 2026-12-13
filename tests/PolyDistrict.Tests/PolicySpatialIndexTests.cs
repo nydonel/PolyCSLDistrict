@@ -91,5 +91,55 @@ namespace PolyDistrict.Tests
             // Point (500, 500) hits nothing
             Assert.False(index.TryMergeDistrictPoliciesAt(500f, 500f, 0u, 0u, 0u, out _, out _, out _));
         }
+
+        [Fact]
+        public void SpecializationOnlyZones_AreIndexedAndMergedPerCategory()
+        {
+            var zoneOld = new CustomZoneData(
+                1,
+                "Old Specialized",
+                MakeSquare(0f, 0f, 120f, 120f),
+                200, 140, 40, 96,
+                policies: new PolicySet(
+                    0u, 0u, 0u, 0u,
+                    specialization: SpecializationMasks.Farming | SpecializationMasks.Organic));
+
+            var zoneNew = new CustomZoneData(
+                2,
+                "New Specialized",
+                MakeSquare(40f, 40f, 160f, 160f),
+                60, 160, 220, 96,
+                policies: new PolicySet(
+                    0u,
+                    taxation: SpecializationMasks.TaxationDontTaxLeisure,
+                    cityPlanning: SpecializationMasks.CityPlanningNoLoudNoises,
+                    park: 0u,
+                    specialization: SpecializationMasks.Leisure | SpecializationMasks.OfficeWallToWall));
+
+            var index = new PolicySpatialIndex(new[] { zoneOld, zoneNew });
+            Assert.True(index.HasAnyDistrictPolicies);
+
+            // Overlap point (80, 80): Farming kept, Leisure overrides Organic, OfficeWallToWall added, base Residential kept
+            Assert.True(index.TryMergeDistrictPoliciesAt(
+                80f, 80f,
+                baseServices: 0u,
+                baseTaxation: 0u,
+                baseCityPlanning: 0u,
+                baseSpecialization: SpecializationMasks.Selfsufficient,
+                out uint srv,
+                out uint tax,
+                out uint cp,
+                out uint spec));
+
+            Assert.Equal(0u, srv);
+            Assert.Equal(SpecializationMasks.TaxationDontTaxLeisure, tax);
+            Assert.Equal(SpecializationMasks.CityPlanningNoLoudNoises, cp);
+            Assert.Equal(
+                SpecializationMasks.Farming
+                | SpecializationMasks.Leisure
+                | SpecializationMasks.OfficeWallToWall
+                | SpecializationMasks.Selfsufficient,
+                spec);
+        }
     }
 }

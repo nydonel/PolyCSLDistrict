@@ -51,7 +51,8 @@ namespace PolyDistrict.Tests
                         services: (uint)(0x1 << (id % 8)),
                         taxation: (uint)(0x1 << (id % 5)),
                         cityPlanning: (uint)(0x10 << (id % 4)),
-                        park: (uint)(0x1 << (id % 6)))));
+                        park: (uint)(0x1 << (id % 6)),
+                        specialization: SpecializationMasks.Farming | SpecializationMasks.Leisure | SpecializationMasks.Financial | SpecializationMasks.ResidentialWallToWall)));
                 id++;
             }
 
@@ -151,6 +152,48 @@ namespace PolyDistrict.Tests
             Assert.Equal(4.5f, decoded.Zones[0].OutlineThickness, 2);
             Assert.Equal(8.0f, decoded.Zones[0].OutlineDash, 2);
             Assert.True(decoded.Zones[0].Policies.IsEmpty);
+        }
+
+        [Fact]
+        public void LegacyV4Payload_DecodesPoliciesWithZeroSpecialization()
+        {
+            byte[] v4Bytes;
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                bw.Write(CustomZoneCodec.Magic);
+                bw.Write((ushort)4); // Version 4 (policies without specialization)
+                bw.Write(2);
+                bw.Write(1);
+                bw.Write(1);
+                bw.Write("V4 Zone");
+                bw.Write((byte)CustomDistrictType.CommercialZones);
+                bw.Write((byte)56); bw.Write((byte)118); bw.Write((byte)232); bw.Write((byte)96);
+                bw.Write(true);
+                bw.Write(true);
+                bw.Write((byte)100); bw.Write((byte)160); bw.Write((byte)240); bw.Write((byte)235);
+                bw.Write(3.0f);
+                bw.Write(0.0f);
+                bw.Write(0x1u);   // Services
+                bw.Write(0x400u); // Taxation
+                bw.Write(0x100u); // CityPlanning
+                bw.Write(0x2u);   // Park
+                bw.Write(4);
+                bw.Write(0f); bw.Write(0f);
+                bw.Write(120f); bw.Write(0f);
+                bw.Write(120f); bw.Write(120f);
+                bw.Write(0f); bw.Write(120f);
+                v4Bytes = ms.ToArray();
+            }
+
+            Assert.True(CustomZoneCodec.TryDecode(v4Bytes, out CustomZoneCodec.Payload decoded));
+            Assert.Single(decoded.Zones);
+            Assert.Equal("V4 Zone", decoded.Zones[0].Name);
+            Assert.Equal(0x1u, decoded.Zones[0].Policies.Services);
+            Assert.Equal(0x400u, decoded.Zones[0].Policies.Taxation);
+            Assert.Equal(0x100u, decoded.Zones[0].Policies.CityPlanning);
+            Assert.Equal(0x2u, decoded.Zones[0].Policies.Park);
+            Assert.Equal(0u, decoded.Zones[0].Policies.Specialization);
         }
 
         [Fact]

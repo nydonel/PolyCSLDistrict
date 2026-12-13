@@ -10,14 +10,16 @@ using UnityEngine;
 namespace PolyDistrict.UI
 {
     /// <summary>
-    /// Categorized Policies side panel displaying Cities: Skylines built-in IconPolicy* icons
-    /// across Services, Taxation, City Planning, and Area / DLC tabs, with building/overlap telemetry.
+    /// Categorized Policies & Specializations side panel displaying Cities: Skylines built-in IconPolicy* icons
+    /// across Services, Taxation, City Planning, Area / DLC, and Specializations tabs, with telemetry.
     /// </summary>
     public static class CustomPoliciesPanel
     {
         private const string PanelName = "PolyDistrictPoliciesPanel";
-        private const float PanelWidth = 436f;
+        private const float PanelWidth = 482f;
         private const float PanelHeight = 492f;
+        private const int SpecializationsTabIndex = 4;
+        private const int TabCount = 5;
 
         private sealed class PolicyButtonSlot
         {
@@ -28,24 +30,57 @@ namespace PolyDistrict.UI
             public bool IsLoaded;
         }
 
+        private sealed class SpecRowSlot
+        {
+            public SpecializationDefinition Definition;
+            public UIButton Button;
+            public UISprite Icon;
+            public UILabel Label;
+            public UISprite Tick;
+            public bool IsLoaded;
+        }
+
+        private sealed class LeisurePolicyRowSlot
+        {
+            public PolicyDefinition Definition;
+            public UIButton Button;
+            public UISprite AccentBar;
+            public UISprite Icon;
+            public UILabel Label;
+            public UISprite Tick;
+            public bool IsLoaded;
+        }
+
+        private static readonly Color32[] SpecCategoryColors =
+        {
+            new Color32(230, 168, 50, 255),  // Industrial
+            new Color32(74, 156, 232, 255),  // Commercial
+            new Color32(60, 200, 216, 255),  // Office
+            new Color32(100, 200, 82, 255)   // Residential
+        };
+
         private static UIPanel _panel;
         private static UILabel _contextLabel;
         private static UILabel _statsLabel;
         private static UILabel _footerSummaryLabel;
         private static UIButton _clearAllBtn;
 
-        private static readonly UIButton[] _tabButtons = new UIButton[4];
+        private static readonly UIButton[] _tabButtons = new UIButton[TabCount];
         private static UIScrollablePanel _scrollPanel;
         private static UIScrollbar _scrollbar;
         private static readonly List<PolicyButtonSlot> _currentSlots = new List<PolicyButtonSlot>();
+        private static readonly List<SpecRowSlot> _specSlots = new List<SpecRowSlot>();
+        private static readonly List<LeisurePolicyRowSlot> _leisurePolicySlots = new List<LeisurePolicyRowSlot>();
+        private static readonly List<UIComponent> _extraGridWidgets = new List<UIComponent>();
 
-        private static PolicyCategory _activeCategory = PolicyCategory.Services;
-        private static PolicyCategory _builtCategory = (PolicyCategory)(-1);
+        private static int _activeTabIndex = (int)PolicyCategory.Services;
+        private static int _builtTabIndex = -1;
         private static bool _userClosedManually;
         private static bool _hasPositionedOnce;
         private static bool _registrySubscribed;
 
         public static bool IsVisible => _panel != null && _panel.isVisible;
+        public static bool IsOnSpecializationsTab => _activeTabIndex == SpecializationsTabIndex;
 
         public static void Install(UIView view)
         {
@@ -79,7 +114,7 @@ namespace PolyDistrict.UI
             drag.size = new Vector2(PanelWidth - 38f, 32f);
             drag.relativePosition = new Vector3(0f, 0f);
 
-            UILabel title = CreateLabel(view, _panel, "District Policies", 14f, 8f, 220f, 20f, 0.95f);
+            UILabel title = CreateLabel(view, _panel, "District Policies & Specializations", 14f, 8f, 340f, 20f, 0.92f);
             title.textColor = new Color32(220, 238, 255, 255);
             title.isInteractive = false;
 
@@ -95,32 +130,39 @@ namespace PolyDistrict.UI
             AddDivider(view, _panel, 12f, 32f, PanelWidth - 24f);
 
             // Context & building record telemetry row
-            _contextLabel = CreateLabel(view, _panel, "New Zone Defaults", 14f, 37f, 224f, 18f, 0.78f);
+            _contextLabel = CreateLabel(view, _panel, "New Zone Defaults", 14f, 37f, 260f, 18f, 0.78f);
             _contextLabel.textColor = new Color32(180, 220, 255, 255);
 
-            _statsLabel = CreateLabel(view, _panel, "", 240f, 37f, PanelWidth - 254f, 18f, 0.75f);
+            _statsLabel = CreateLabel(view, _panel, "", 276f, 37f, PanelWidth - 290f, 18f, 0.75f);
             _statsLabel.textAlignment = UIHorizontalAlignment.Right;
             _statsLabel.textColor = new Color32(175, 195, 215, 255);
 
-            // 4 Wiki Category Tabs
+            // 5 Tabs: Services, Taxation, City Planning, Area / DLC, Specializations
             float tabY = 58f;
-            float tabW = 98f;
-            float tabGap = 6f;
-            for (int i = 0; i < 4; i++)
+            float tabGap = 4f;
+            float[] tabWidths = { 80f, 80f, 96f, 82f, 104f };
+            float tx = 12f;
+            for (int i = 0; i < TabCount; i++)
             {
-                PolicyCategory cat = (PolicyCategory)i;
-                float tx = 12f + i * (tabW + tabGap);
+                int tabIndex = i;
+                string label = i < SpecializationsTabIndex
+                    ? PolicyCatalog.GetCategoryTitle((PolicyCategory)i)
+                    : "Specializations";
+                string tip = i < SpecializationsTabIndex
+                    ? (label + " Policies")
+                    : "District Specializations (up to 4: Industrial, Commercial, Office, Residential)";
                 _tabButtons[i] = CreateButton(
                     view,
                     _panel,
-                    PolicyCatalog.GetCategoryTitle(cat),
+                    label,
                     tx,
                     tabY,
-                    tabW,
+                    tabWidths[i],
                     26f,
-                    PolicyCatalog.GetCategoryTitle(cat) + " Policies",
-                    () => SelectCategory(cat));
-                _tabButtons[i].textScale = 0.72f;
+                    tip,
+                    () => SelectTab(tabIndex));
+                _tabButtons[i].textScale = 0.65f;
+                tx += tabWidths[i] + tabGap;
             }
 
             AddDivider(view, _panel, 12f, 89f, PanelWidth - 24f);
@@ -164,7 +206,7 @@ namespace PolyDistrict.UI
                 _panel.gameObject.AddComponent<PoliciesPanelTelemetryRefresher>();
             }
 
-            BuildCategoryGrid(view, _activeCategory);
+            BuildTabContent(view, _activeTabIndex);
             Refresh();
         }
 
@@ -177,7 +219,10 @@ namespace PolyDistrict.UI
             }
 
             _currentSlots.Clear();
-            _builtCategory = (PolicyCategory)(-1);
+            _specSlots.Clear();
+            _leisurePolicySlots.Clear();
+            _extraGridWidgets.Clear();
+            _builtTabIndex = -1;
             _userClosedManually = false;
             _hasPositionedOnce = false;
 
@@ -202,7 +247,7 @@ namespace PolyDistrict.UI
         public static void ToggleFromButton()
         {
             if (_panel == null) return;
-            if (_panel.isVisible)
+            if (_panel.isVisible && !IsOnSpecializationsTab)
             {
                 _userClosedManually = true;
                 _panel.isVisible = false;
@@ -210,6 +255,27 @@ namespace PolyDistrict.UI
             else
             {
                 _userClosedManually = false;
+                if (IsOnSpecializationsTab)
+                {
+                    SelectTab((int)PolicyCategory.Services);
+                }
+                ShowAligned();
+            }
+            Refresh();
+        }
+
+        public static void ToggleSpecializationsFromButton()
+        {
+            if (_panel == null) return;
+            if (_panel.isVisible && IsOnSpecializationsTab)
+            {
+                _userClosedManually = true;
+                _panel.isVisible = false;
+            }
+            else
+            {
+                _userClosedManually = false;
+                SelectTab(SpecializationsTabIndex);
                 ShowAligned();
             }
             Refresh();
@@ -249,37 +315,104 @@ namespace PolyDistrict.UI
 
             if (_contextLabel != null)
             {
-                int count = activeSet.ActiveCount;
-                string suffix = count == 1 ? " (1 active)" : (" (" + count + " active)");
-                _contextLabel.text = selected != null
-                    ? ("Zone: " + selected.Name + suffix)
-                    : ("New Zone Defaults" + suffix);
+                if (IsOnSpecializationsTab)
+                {
+                    int specCount = activeSet.SpecializationCount;
+                    string suffix = " (" + specCount + "/4 specs)";
+                    _contextLabel.text = selected != null
+                        ? ("Zone: " + selected.Name + suffix)
+                        : ("New Zone Defaults" + suffix);
+                }
+                else
+                {
+                    int count = activeSet.ActiveCount;
+                    string suffix = count == 1 ? " (1 active)" : (" (" + count + " active)");
+                    _contextLabel.text = selected != null
+                        ? ("Zone: " + selected.Name + suffix)
+                        : ("New Zone Defaults" + suffix);
+                }
             }
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < TabCount; i++)
             {
-                PolicyCategory cat = (PolicyCategory)i;
                 UIButton tab = _tabButtons[i];
                 if (tab == null) continue;
 
-                int catCount = activeSet.GetCategoryActiveCount(cat);
-                string baseTitle = PolicyCatalog.GetCategoryTitle(cat);
-                tab.text = catCount > 0 ? (baseTitle + " (" + catCount + ")") : baseTitle;
-                StyleToggle(tab, cat == _activeCategory, new Color32(64, 168, 238, 255));
+                if (i < SpecializationsTabIndex)
+                {
+                    PolicyCategory cat = (PolicyCategory)i;
+                    int catCount = activeSet.GetCategoryActiveCount(cat);
+                    string baseTitle = PolicyCatalog.GetCategoryTitle(cat);
+                    tab.text = catCount > 0 ? (baseTitle + " (" + catCount + ")") : baseTitle;
+                    StyleToggle(tab, i == _activeTabIndex, new Color32(64, 168, 238, 255));
+                }
+                else
+                {
+                    int specCount = activeSet.SpecializationCount;
+                    tab.text = specCount > 0 ? ("Specs (" + specCount + "/4)") : "Specializations";
+                    StyleToggle(tab, i == _activeTabIndex, new Color32(56, 178, 124, 255));
+                }
+            }
+
+            if (_clearAllBtn != null)
+            {
+                _clearAllBtn.text = IsOnSpecializationsTab ? "Reset Specs" : "Clear All";
+                _clearAllBtn.tooltip = IsOnSpecializationsTab
+                    ? "Reset all 4 zone specializations to Generic"
+                    : "Disable all policies on target (preserves specializations)";
             }
 
             UIView view = UIView.GetAView();
             UITextureAtlas atlas = view != null ? view.defaultAtlas : null;
 
-            for (int i = 0; i < _currentSlots.Count; i++)
+            if (IsOnSpecializationsTab)
             {
-                PolicyButtonSlot slot = _currentSlots[i];
-                bool loaded = PolicyCatalog.IsLoaded(slot.Definition);
-                slot.IsLoaded = loaded;
-                bool active = loaded && activeSet.HasBit(slot.Definition.Category, slot.Definition.BitMask);
+                bool leisureActive = activeSet.HasSpecializationBit(SpecializationMasks.Leisure);
 
-                slot.Button.tooltip = PolicyCatalog.GetTooltip(slot.Definition, loaded);
-                UpdateSlotVisuals(slot, atlas, loaded, active);
+                for (int i = 0; i < _specSlots.Count; i++)
+                {
+                    SpecRowSlot slot = _specSlots[i];
+                    SpecializationDefinition def = slot.Definition;
+                    bool loaded = SpecializationCatalog.IsLoaded(def);
+                    slot.IsLoaded = loaded;
+
+                    uint activeCategoryBit = activeSet.GetSpecialization(def.Category);
+                    bool selectedSpec = def.IsGeneric
+                        ? (activeCategoryBit == 0u)
+                        : (loaded && activeCategoryBit == def.BitMask);
+
+                    slot.Label.text = SpecializationCatalog.GetDisplayName(def);
+                    slot.Button.tooltip = SpecializationCatalog.GetTooltip(def, loaded);
+                    UpdateSpecRowVisuals(slot, atlas, loaded, selectedSpec);
+                }
+
+                for (int i = 0; i < _leisurePolicySlots.Count; i++)
+                {
+                    LeisurePolicyRowSlot pSlot = _leisurePolicySlots[i];
+                    PolicyDefinition pDef = pSlot.Definition;
+                    bool loaded = PolicyCatalog.IsLoaded(pDef);
+                    pSlot.IsLoaded = loaded;
+                    bool active = loaded && activeSet.HasBit(pDef.Category, pDef.BitMask);
+
+                    pSlot.Label.text = PolicyCatalog.GetDisplayName(pDef);
+                    pSlot.Button.tooltip = leisureActive
+                        ? PolicyCatalog.GetTooltip(pDef, loaded)
+                        : (PolicyCatalog.GetTooltip(pDef, loaded) + "\n(Select Leisure specialization above to enable)");
+                    UpdateLeisurePolicyRowVisuals(pSlot, atlas, loaded, leisureActive, active);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < _currentSlots.Count; i++)
+                {
+                    PolicyButtonSlot slot = _currentSlots[i];
+                    bool loaded = PolicyCatalog.IsLoaded(slot.Definition);
+                    slot.IsLoaded = loaded;
+                    bool active = loaded && activeSet.HasBit(slot.Definition.Category, slot.Definition.BitMask);
+
+                    slot.Button.tooltip = PolicyCatalog.GetTooltip(slot.Definition, loaded);
+                    UpdateSlotVisuals(slot, atlas, loaded, active);
+                }
             }
 
             RefreshTelemetry(selected);
@@ -353,9 +486,16 @@ namespace PolyDistrict.UI
                 }
                 else
                 {
-                    _footerSummaryLabel.text = _activeCategory == PolicyCategory.AreaPark
-                        ? "Area/DLC policies apply to overlapping Parks/Areas"
-                        : "Overlapping zones combine; newest wins conflicts";
+                    if (IsOnSpecializationsTab)
+                    {
+                        _footerSummaryLabel.text = "Select up to 4 specializations (1 per zone type)";
+                    }
+                    else
+                    {
+                        _footerSummaryLabel.text = _activeTabIndex == (int)PolicyCategory.AreaPark
+                            ? "Area/DLC policies apply to overlapping Parks/Areas"
+                            : "Overlapping zones combine; newest wins conflicts";
+                    }
                     _footerSummaryLabel.textColor = new Color32(175, 195, 215, 255);
                 }
             }
@@ -381,24 +521,23 @@ namespace PolyDistrict.UI
             }
         }
 
-        private static void SelectCategory(PolicyCategory category)
+        private static void SelectTab(int tabIndex)
         {
-            if (_activeCategory == category) return;
-            _activeCategory = category;
+            if (tabIndex < 0 || tabIndex >= TabCount) return;
+            if (_activeTabIndex == tabIndex && _builtTabIndex == tabIndex) return;
+            _activeTabIndex = tabIndex;
 
             UIView view = UIView.GetAView();
             if (view != null)
             {
-                BuildCategoryGrid(view, category);
+                BuildTabContent(view, tabIndex);
             }
             Refresh();
+            CustomDistrictsUI.RefreshUI();
         }
 
-        private static void BuildCategoryGrid(UIView view, PolicyCategory category)
+        private static void ClearGridWidgets()
         {
-            if (_scrollPanel == null || _builtCategory == category) return;
-            _builtCategory = category;
-
             for (int i = 0; i < _currentSlots.Count; i++)
             {
                 if (_currentSlots[i].Button != null)
@@ -407,10 +546,62 @@ namespace PolyDistrict.UI
                 }
             }
             _currentSlots.Clear();
+
+            for (int i = 0; i < _specSlots.Count; i++)
+            {
+                if (_specSlots[i].Button != null)
+                {
+                    UnityEngine.Object.Destroy(_specSlots[i].Button.gameObject);
+                }
+            }
+            _specSlots.Clear();
+
+            for (int i = 0; i < _leisurePolicySlots.Count; i++)
+            {
+                if (_leisurePolicySlots[i].Button != null)
+                {
+                    UnityEngine.Object.Destroy(_leisurePolicySlots[i].Button.gameObject);
+                }
+            }
+            _leisurePolicySlots.Clear();
+
+            for (int i = 0; i < _extraGridWidgets.Count; i++)
+            {
+                if (_extraGridWidgets[i] != null)
+                {
+                    UnityEngine.Object.Destroy(_extraGridWidgets[i].gameObject);
+                }
+            }
+            _extraGridWidgets.Clear();
+        }
+
+        private static void BuildTabContent(UIView view, int tabIndex)
+        {
+            if (_scrollPanel == null || _builtTabIndex == tabIndex) return;
+            _builtTabIndex = tabIndex;
+
+            ClearGridWidgets();
             _scrollPanel.scrollPosition = Vector2.zero;
 
+            if (tabIndex == SpecializationsTabIndex)
+            {
+                BuildSpecializationsList(view);
+            }
+            else
+            {
+                BuildPolicyGrid(view, (PolicyCategory)tabIndex);
+            }
+
+            if (_scrollbar != null)
+            {
+                _scrollbar.value = 0f;
+            }
+        }
+
+        private static void BuildPolicyGrid(UIView view, PolicyCategory category)
+        {
             PolicyDefinition[] defs = PolicyCatalog.GetByCategory(category);
-            const float btnW = 192f;
+            const float btnW = 216f;
             const float btnH = 40f;
             const float colGap = 8f;
             const float rowGap = 6f;
@@ -465,11 +656,257 @@ namespace PolyDistrict.UI
                 btn.eventClicked += (c, p) => OnPolicyButtonClicked(slot);
                 _currentSlots.Add(slot);
             }
+        }
 
-            if (_scrollbar != null)
+        private static void BuildSpecializationsList(UIView view)
+        {
+            float rowW = _scrollPanel.width - 4f;
+            UITextureAtlas customAtlas = ProceduralAtlas.GetOrCreate();
+            float cursorY = 2f;
+
+            for (int c = 0; c < SpecializationCatalog.AllCategories.Length; c++)
             {
-                _scrollbar.value = 0f;
+                SpecializationCategory cat = SpecializationCatalog.AllCategories[c];
+                Color32 catColor = GetSpecCategoryColor(cat);
+
+                if (c > 0)
+                {
+                    UISprite div = _scrollPanel.AddUIComponent<UISprite>();
+                    div.atlas = view.defaultAtlas;
+                    div.spriteName = "GenericPanel";
+                    div.color = new Color32(255, 255, 255, 26);
+                    div.size = new Vector2(rowW, 1f);
+                    div.relativePosition = new Vector3(0f, cursorY + 3f);
+                    div.isInteractive = false;
+                    _extraGridWidgets.Add(div);
+                    cursorY += 9f;
+                }
+
+                UISprite dot = _scrollPanel.AddUIComponent<UISprite>();
+                dot.atlas = view.defaultAtlas;
+                dot.spriteName = "GenericPanel";
+                dot.size = new Vector2(9f, 9f);
+                dot.relativePosition = new Vector3(4f, cursorY + 4f);
+                dot.color = catColor;
+                dot.isInteractive = false;
+                _extraGridWidgets.Add(dot);
+
+                UILabel header = _scrollPanel.AddUIComponent<UILabel>();
+                header.atlas = view.defaultAtlas;
+                header.font = view.defaultFont;
+                header.text = SpecializationCatalog.GetCategoryTitle(cat);
+                header.autoSize = false;
+                header.size = new Vector2(rowW - 20f, 16f);
+                header.relativePosition = new Vector3(18f, cursorY);
+                header.textScale = 0.72f;
+                header.textColor = catColor;
+                header.isInteractive = false;
+                _extraGridWidgets.Add(header);
+                cursorY += 20f;
+
+                SpecializationDefinition[] options = SpecializationCatalog.GetOptions(cat);
+                for (int i = 0; i < options.Length; i++)
+                {
+                    SpecializationDefinition def = options[i];
+                    SpecRowSlot slot = CreateSpecRow(view, customAtlas, def, cursorY, rowW);
+                    _specSlots.Add(slot);
+                    cursorY += 30f;
+
+                    if (def.BitMask == SpecializationMasks.Leisure)
+                    {
+                        PolicyDefinition[] leisurePolicies = SpecializationCatalog.LeisurePolicies;
+                        for (int lp = 0; lp < leisurePolicies.Length; lp++)
+                        {
+                            LeisurePolicyRowSlot pSlot = CreateLeisurePolicyRow(view, customAtlas, leisurePolicies[lp], cursorY, rowW);
+                            _leisurePolicySlots.Add(pSlot);
+                            cursorY += 27f;
+                        }
+                    }
+                }
             }
+        }
+
+        private static SpecRowSlot CreateSpecRow(
+            UIView view,
+            UITextureAtlas customAtlas,
+            SpecializationDefinition def,
+            float y,
+            float width)
+        {
+            UIButton btn = _scrollPanel.AddUIComponent<UIButton>();
+            btn.atlas = view.defaultAtlas;
+            btn.font = view.defaultFont;
+            btn.size = new Vector2(width, 27f);
+            btn.relativePosition = new Vector3(0f, y);
+            btn.normalBgSprite = "GenericPanel";
+            btn.hoveredBgSprite = "GenericPanel";
+            btn.pressedBgSprite = "GenericPanel";
+            btn.focusedBgSprite = "GenericPanel";
+            btn.canFocus = false;
+
+            UISprite icon = btn.AddUIComponent<UISprite>();
+            icon.atlas = view.defaultAtlas;
+            if (def.IsGeneric)
+            {
+                icon.spriteName = "GenericPanel";
+                icon.size = new Vector2(10f, 10f);
+                icon.relativePosition = new Vector3(11f, 8.5f);
+            }
+            else
+            {
+                icon.size = new Vector2(21f, 21f);
+                icon.relativePosition = new Vector3(6f, 3f);
+            }
+            icon.isInteractive = false;
+
+            UILabel lbl = btn.AddUIComponent<UILabel>();
+            lbl.atlas = view.defaultAtlas;
+            lbl.font = view.defaultFont;
+            lbl.text = SpecializationCatalog.GetDisplayName(def);
+            lbl.autoSize = false;
+            lbl.size = new Vector2(width - 62f, 19f);
+            lbl.relativePosition = new Vector3(34f, 4f);
+            lbl.textScale = 0.76f;
+            lbl.verticalAlignment = UIVerticalAlignment.Middle;
+            lbl.isInteractive = false;
+
+            UISprite tick = btn.AddUIComponent<UISprite>();
+            tick.atlas = customAtlas;
+            tick.spriteName = ProceduralAtlas.CheckmarkIconName;
+            tick.size = new Vector2(16f, 16f);
+            tick.relativePosition = new Vector3(width - 24f, 5.5f);
+            tick.color = new Color32(255, 255, 255, 255);
+            tick.isInteractive = false;
+            tick.isVisible = false;
+
+            var slot = new SpecRowSlot
+            {
+                Definition = def,
+                Button = btn,
+                Icon = icon,
+                Label = lbl,
+                Tick = tick,
+                IsLoaded = SpecializationCatalog.IsLoaded(def)
+            };
+
+            btn.eventClicked += (c, p) => OnSpecRowClicked(slot);
+            return slot;
+        }
+
+        private static LeisurePolicyRowSlot CreateLeisurePolicyRow(
+            UIView view,
+            UITextureAtlas customAtlas,
+            PolicyDefinition def,
+            float y,
+            float width)
+        {
+            const float indent = 20f;
+            float rowW = width - indent;
+
+            UIButton btn = _scrollPanel.AddUIComponent<UIButton>();
+            btn.atlas = view.defaultAtlas;
+            btn.font = view.defaultFont;
+            btn.size = new Vector2(rowW, 25f);
+            btn.relativePosition = new Vector3(indent, y);
+            btn.normalBgSprite = "GenericPanel";
+            btn.hoveredBgSprite = "GenericPanel";
+            btn.pressedBgSprite = "GenericPanel";
+            btn.focusedBgSprite = "GenericPanel";
+            btn.canFocus = false;
+
+            UISprite accent = btn.AddUIComponent<UISprite>();
+            accent.atlas = view.defaultAtlas;
+            accent.spriteName = "GenericPanel";
+            accent.size = new Vector2(3f, 18f);
+            accent.relativePosition = new Vector3(4f, 3.5f);
+            accent.color = new Color32(96, 168, 240, 210);
+            accent.isInteractive = false;
+
+            UISprite icon = btn.AddUIComponent<UISprite>();
+            icon.atlas = view.defaultAtlas;
+            icon.size = new Vector2(18f, 18f);
+            icon.relativePosition = new Vector3(12f, 3.5f);
+            icon.isInteractive = false;
+
+            UILabel lbl = btn.AddUIComponent<UILabel>();
+            lbl.atlas = view.defaultAtlas;
+            lbl.font = view.defaultFont;
+            lbl.text = PolicyCatalog.GetDisplayName(def);
+            lbl.autoSize = false;
+            lbl.size = new Vector2(rowW - 60f, 18f);
+            lbl.relativePosition = new Vector3(36f, 3.5f);
+            lbl.textScale = 0.72f;
+            lbl.verticalAlignment = UIVerticalAlignment.Middle;
+            lbl.isInteractive = false;
+
+            UISprite tick = btn.AddUIComponent<UISprite>();
+            tick.atlas = customAtlas;
+            tick.spriteName = ProceduralAtlas.CheckmarkIconName;
+            tick.size = new Vector2(15f, 15f);
+            tick.relativePosition = new Vector3(rowW - 22f, 5f);
+            tick.color = new Color32(255, 255, 255, 255);
+            tick.isInteractive = false;
+            tick.isVisible = false;
+
+            var slot = new LeisurePolicyRowSlot
+            {
+                Definition = def,
+                Button = btn,
+                AccentBar = accent,
+                Icon = icon,
+                Label = lbl,
+                Tick = tick,
+                IsLoaded = PolicyCatalog.IsLoaded(def)
+            };
+
+            btn.eventClicked += (c, p) => OnLeisurePolicyRowClicked(slot);
+            return slot;
+        }
+
+        private static void OnSpecRowClicked(SpecRowSlot slot)
+        {
+            if (slot == null || !slot.IsLoaded) return;
+
+            CustomPolygonTool tool = CustomPolygonTool.Instance;
+            int selectedId = tool != null ? tool.SelectedZoneId : -1;
+            CustomZoneData selected = selectedId > 0 ? CustomZoneManager.Instance.FindById(selectedId) : null;
+
+            PolicySet current = selected != null ? selected.Policies : ModSettings.Current.ActivePolicies;
+            PolicySet updated = PolicyMerger.ToggleSpecialization(current, slot.Definition.Category, slot.Definition.BitMask);
+
+            ApplyUpdatedPolicies(tool, selected, updated);
+        }
+
+        private static void OnLeisurePolicyRowClicked(LeisurePolicyRowSlot slot)
+        {
+            if (slot == null || !slot.IsLoaded) return;
+
+            CustomPolygonTool tool = CustomPolygonTool.Instance;
+            int selectedId = tool != null ? tool.SelectedZoneId : -1;
+            CustomZoneData selected = selectedId > 0 ? CustomZoneManager.Instance.FindById(selectedId) : null;
+
+            PolicySet current = selected != null ? selected.Policies : ModSettings.Current.ActivePolicies;
+            if (!current.HasSpecializationBit(SpecializationMasks.Leisure)) return;
+
+            PolicySet updated = PolicyMerger.TogglePolicy(current, slot.Definition.Category, slot.Definition.BitMask);
+            ApplyUpdatedPolicies(tool, selected, updated);
+        }
+
+        private static void ApplyUpdatedPolicies(CustomPolygonTool tool, CustomZoneData selected, PolicySet updated)
+        {
+            if (selected != null && tool != null)
+            {
+                tool.ApplyPoliciesToSelection(updated);
+            }
+            else
+            {
+                ModSettings.Current.ActivePolicies = updated;
+                ModSettings.Current.Save();
+            }
+
+            Refresh();
+            CustomDistrictsUI.RefreshUI();
+            DistrictStatsModal.RefreshNow();
         }
 
         private static void OnPolicyButtonClicked(PolicyButtonSlot slot)
@@ -483,18 +920,7 @@ namespace PolyDistrict.UI
             PolicySet current = selected != null ? selected.Policies : ModSettings.Current.ActivePolicies;
             PolicySet updated = PolicyMerger.TogglePolicy(current, slot.Definition.Category, slot.Definition.BitMask);
 
-            if (selected != null && tool != null)
-            {
-                tool.ApplyPoliciesToSelection(updated);
-            }
-            else
-            {
-                ModSettings.Current.ActivePolicies = updated;
-                ModSettings.Current.Save();
-            }
-
-            Refresh();
-            CustomDistrictsUI.RefreshUI();
+            ApplyUpdatedPolicies(tool, selected, updated);
         }
 
         private static void ClearAllTargetPolicies()
@@ -503,18 +929,218 @@ namespace PolyDistrict.UI
             int selectedId = tool != null ? tool.SelectedZoneId : -1;
             CustomZoneData selected = selectedId > 0 ? CustomZoneManager.Instance.FindById(selectedId) : null;
 
-            if (selected != null && tool != null)
+            PolicySet current = selected != null ? selected.Policies : ModSettings.Current.ActivePolicies;
+            PolicySet updated = IsOnSpecializationsTab
+                ? current.WithSpecialization(0u)
+                : current.ClearPoliciesPreserveSpecializations();
+
+            ApplyUpdatedPolicies(tool, selected, updated);
+        }
+
+        private static void UpdateSpecRowVisuals(SpecRowSlot slot, UITextureAtlas atlas, bool loaded, bool selected)
+        {
+            SpecializationDefinition def = slot.Definition;
+            Color32 catColor = GetSpecCategoryColor(def.Category);
+
+            if (!def.IsGeneric && slot.Icon != null)
             {
-                tool.ApplyPoliciesToSelection(PolicySet.Empty);
+                string spriteName = ResolveSpecSprite(atlas, def, loaded, selected, out bool dimmed);
+                slot.Icon.spriteName = spriteName;
+                slot.Icon.isVisible = !string.IsNullOrEmpty(spriteName);
+                if (!loaded)
+                {
+                    slot.Icon.color = new Color32(130, 134, 140, 120);
+                }
+                else if (selected)
+                {
+                    slot.Icon.color = new Color32(255, 255, 255, 255);
+                }
+                else if (dimmed)
+                {
+                    slot.Icon.color = new Color32(158, 168, 180, 190);
+                }
+                else
+                {
+                    slot.Icon.color = new Color32(220, 228, 236, 235);
+                }
+            }
+            else if (def.IsGeneric && slot.Icon != null)
+            {
+                slot.Icon.color = selected
+                    ? catColor
+                    : new Color32((byte)(catColor.r * 0.55f), (byte)(catColor.g * 0.55f), (byte)(catColor.b * 0.55f), 175);
+            }
+
+            if (!loaded)
+            {
+                slot.Button.color = new Color32(42, 46, 52, 190);
+                slot.Button.hoveredColor = new Color32(48, 52, 60, 200);
+                slot.Button.pressedColor = slot.Button.color;
+                slot.Button.focusedColor = slot.Button.color;
+                slot.Label.textColor = new Color32(124, 132, 140, 175);
+                slot.Tick.isVisible = false;
+                return;
+            }
+
+            if (selected)
+            {
+                if (def.IsGeneric)
+                {
+                    slot.Button.color = new Color32(58, 76, 94, 255);
+                    slot.Button.hoveredColor = new Color32(72, 92, 114, 255);
+                    slot.Button.pressedColor = new Color32(48, 64, 80, 255);
+                    slot.Tick.color = new Color32(180, 222, 250, 255);
+                }
+                else
+                {
+                    Color32 selBg = GetSpecSelectedBg(def.Category);
+                    slot.Button.color = selBg;
+                    slot.Button.hoveredColor = new Color32(
+                        (byte)Mathf.Min(255, selBg.r + 22),
+                        (byte)Mathf.Min(255, selBg.g + 22),
+                        (byte)Mathf.Min(255, selBg.b + 22),
+                        255);
+                    slot.Button.pressedColor = new Color32(
+                        (byte)Mathf.Max(0, selBg.r - 18),
+                        (byte)Mathf.Max(0, selBg.g - 18),
+                        (byte)Mathf.Max(0, selBg.b - 18),
+                        255);
+                    slot.Tick.color = new Color32(255, 255, 255, 255);
+                }
+                slot.Button.focusedColor = slot.Button.color;
+                slot.Label.textColor = new Color32(255, 255, 255, 255);
+                slot.Tick.isVisible = true;
             }
             else
             {
-                ModSettings.Current.ActivePolicies = PolicySet.Empty;
-                ModSettings.Current.Save();
+                slot.Button.color = new Color32(52, 60, 70, 240);
+                slot.Button.hoveredColor = new Color32(72, 84, 98, 255);
+                slot.Button.pressedColor = new Color32(44, 50, 58, 255);
+                slot.Button.focusedColor = slot.Button.color;
+                slot.Label.textColor = new Color32(212, 222, 232, 255);
+                slot.Tick.isVisible = false;
+            }
+        }
+
+        private static void UpdateLeisurePolicyRowVisuals(
+            LeisurePolicyRowSlot slot,
+            UITextureAtlas atlas,
+            bool loaded,
+            bool leisureActive,
+            bool active)
+        {
+            PolicyDefinition def = slot.Definition;
+            bool enabled = loaded && leisureActive;
+
+            if (slot.Icon != null)
+            {
+                string spriteName = ResolvePolicySprite(atlas, def, enabled, active, out bool dimmed);
+                slot.Icon.spriteName = spriteName;
+                slot.Icon.isVisible = !string.IsNullOrEmpty(spriteName);
+                if (!enabled)
+                {
+                    slot.Icon.color = new Color32(130, 136, 144, 120);
+                }
+                else if (active)
+                {
+                    slot.Icon.color = new Color32(255, 255, 255, 255);
+                }
+                else if (dimmed)
+                {
+                    slot.Icon.color = new Color32(158, 168, 180, 190);
+                }
+                else
+                {
+                    slot.Icon.color = new Color32(215, 224, 232, 230);
+                }
             }
 
-            Refresh();
-            CustomDistrictsUI.RefreshUI();
+            if (!enabled)
+            {
+                slot.Button.color = new Color32(40, 45, 52, 180);
+                slot.Button.hoveredColor = slot.Button.color;
+                slot.Button.pressedColor = slot.Button.color;
+                slot.Button.focusedColor = slot.Button.color;
+                slot.AccentBar.color = new Color32(82, 96, 114, 120);
+                slot.Label.textColor = new Color32(126, 136, 148, 175);
+                slot.Tick.isVisible = active;
+                slot.Tick.color = new Color32(140, 160, 180, 150);
+                return;
+            }
+
+            if (active)
+            {
+                slot.Button.color = new Color32(52, 118, 186, 255);
+                slot.Button.hoveredColor = new Color32(68, 138, 210, 255);
+                slot.Button.pressedColor = new Color32(42, 98, 158, 255);
+                slot.Button.focusedColor = slot.Button.color;
+                slot.AccentBar.color = new Color32(170, 224, 255, 255);
+                slot.Label.textColor = new Color32(255, 255, 255, 255);
+                slot.Tick.color = new Color32(255, 255, 255, 255);
+                slot.Tick.isVisible = true;
+            }
+            else
+            {
+                slot.Button.color = new Color32(44, 52, 62, 235);
+                slot.Button.hoveredColor = new Color32(62, 74, 88, 255);
+                slot.Button.pressedColor = new Color32(38, 46, 54, 255);
+                slot.Button.focusedColor = slot.Button.color;
+                slot.AccentBar.color = new Color32(96, 168, 240, 200);
+                slot.Label.textColor = new Color32(202, 216, 228, 255);
+                slot.Tick.isVisible = false;
+            }
+        }
+
+        private static Color32 GetSpecCategoryColor(SpecializationCategory category)
+        {
+            int idx = (int)category;
+            if (idx >= 0 && idx < SpecCategoryColors.Length) return SpecCategoryColors[idx];
+            return new Color32(180, 200, 220, 255);
+        }
+
+        private static Color32 GetSpecSelectedBg(SpecializationCategory category)
+        {
+            switch (category)
+            {
+                case SpecializationCategory.Industrial: return new Color32(158, 108, 30, 255);
+                case SpecializationCategory.Commercial: return new Color32(42, 114, 186, 255);
+                case SpecializationCategory.Office: return new Color32(34, 134, 152, 255);
+                case SpecializationCategory.Residential: return new Color32(58, 138, 56, 255);
+                default: return new Color32(48, 130, 198, 255);
+            }
+        }
+
+        private static string ResolveSpecSprite(
+            UITextureAtlas atlas,
+            SpecializationDefinition def,
+            bool loaded,
+            bool selected,
+            out bool fallbackDimmed)
+        {
+            fallbackDimmed = false;
+            if (atlas == null || def == null || def.IsGeneric) return string.Empty;
+
+            if (selected && loaded)
+            {
+                if (atlas[def.IconNormal] != null) return def.IconNormal;
+                if (atlas[def.IconFocused] != null) return def.IconFocused;
+            }
+            else
+            {
+                if (atlas[def.IconDisabled] != null) return def.IconDisabled;
+                if (atlas[def.IconNormal] != null)
+                {
+                    fallbackDimmed = true;
+                    return def.IconNormal;
+                }
+            }
+
+            if (atlas["InfoIconPolicies"] != null)
+            {
+                fallbackDimmed = !selected;
+                return "InfoIconPolicies";
+            }
+            return string.Empty;
         }
 
         private static void UpdateSlotVisuals(PolicyButtonSlot slot, UITextureAtlas atlas, bool loaded, bool active)

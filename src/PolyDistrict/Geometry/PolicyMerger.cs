@@ -93,6 +93,65 @@ namespace PolyDistrict.Geometry
             return current.WithMask(category, mask);
         }
 
+        /// <summary>
+        /// Sets the specialization for one zone category (clearing any previous specialization in that
+        /// same category while leaving the other 3 zone categories untouched). Pass 0 for Generic.
+        /// </summary>
+        public static PolicySet SetSpecialization(PolicySet current, SpecializationCategory category, uint specializationBit)
+        {
+            uint categoryMask = SpecializationMasks.GetCategoryMask(category);
+            uint updated = (current.Specialization & ~categoryMask) | (specializationBit & categoryMask);
+            return current.WithSpecialization(updated);
+        }
+
+        /// <summary>
+        /// Toggles a specialization option in a multi-select list:
+        /// - Clicking Generic (bit == 0) clears that category back to Generic.
+        /// - Clicking an already-active specialization toggles it off back to Generic.
+        /// - Clicking an inactive specialization activates it and replaces any other specialization in that same category.
+        /// Up to 4 specializations (one per zone category) can remain selected simultaneously.
+        /// </summary>
+        public static PolicySet ToggleSpecialization(PolicySet current, SpecializationCategory category, uint specializationBit)
+        {
+            uint categoryMask = SpecializationMasks.GetCategoryMask(category);
+            uint validBit = specializationBit & categoryMask;
+            if (validBit == 0u)
+            {
+                return current.WithSpecialization(current.Specialization & ~categoryMask);
+            }
+
+            if ((current.Specialization & validBit) == validBit)
+            {
+                return current.WithSpecialization(current.Specialization & ~categoryMask);
+            }
+
+            uint updated = (current.Specialization & ~categoryMask) | validBit;
+            return current.WithSpecialization(updated);
+        }
+
+        /// <summary>
+        /// Applies overlay specialization bits onto a base specialization mask using vanilla
+        /// per-category mutual exclusion (Industrial, Commercial, Office, Residential).
+        /// </summary>
+        public static uint ApplySpecializationMask(uint baseMask, uint overlayMask)
+        {
+            overlayMask &= SpecializationMasks.AllKnown;
+            if (overlayMask == 0u) return baseMask;
+
+            baseMask = ApplySpecializationCategory(baseMask, overlayMask, SpecializationMasks.IndustrialMask);
+            baseMask = ApplySpecializationCategory(baseMask, overlayMask, SpecializationMasks.CommercialMask);
+            baseMask = ApplySpecializationCategory(baseMask, overlayMask, SpecializationMasks.ResidentialMask);
+            baseMask = ApplySpecializationCategory(baseMask, overlayMask, SpecializationMasks.OfficeMask);
+            return baseMask;
+        }
+
+        private static uint ApplySpecializationCategory(uint baseMask, uint overlayMask, uint categoryMask)
+        {
+            uint overlayCat = overlayMask & categoryMask;
+            if (overlayCat == 0u) return baseMask;
+            return (baseMask & ~categoryMask) | overlayCat;
+        }
+
         public static uint ApplyServicesMask(uint baseMask, uint overlayMask)
         {
             if (overlayMask == 0u) return baseMask;
@@ -134,7 +193,8 @@ namespace PolyDistrict.Geometry
                 ApplyServicesMask(baseSet.Services, overlay.Services),
                 ApplyTaxationMask(baseSet.Taxation, overlay.Taxation),
                 ApplyCityPlanningMask(baseSet.CityPlanning, overlay.CityPlanning),
-                ApplyParkMask(baseSet.Park, overlay.Park));
+                ApplyParkMask(baseSet.Park, overlay.Park),
+                ApplySpecializationMask(baseSet.Specialization, overlay.Specialization));
         }
 
         public static PolicySet MergeOverlapping(PolicySet baseNative, IList<PolicySet> orderedCustomZones)
@@ -157,9 +217,22 @@ namespace PolyDistrict.Geometry
             int[] zoneIndices,
             int count)
         {
+            return MergeDistrictOnly(baseServices, baseTaxation, baseCityPlanning, 0u, zones, zoneIndices, count);
+        }
+
+        public static PolicySet MergeDistrictOnly(
+            uint baseServices,
+            uint baseTaxation,
+            uint baseCityPlanning,
+            uint baseSpecialization,
+            CustomZoneData[] zones,
+            int[] zoneIndices,
+            int count)
+        {
             uint srv = baseServices;
             uint tax = baseTaxation;
             uint cp = baseCityPlanning;
+            uint spec = baseSpecialization;
 
             if (zones != null && zoneIndices != null)
             {
@@ -169,10 +242,11 @@ namespace PolyDistrict.Geometry
                     srv = ApplyServicesMask(srv, p.Services);
                     tax = ApplyTaxationMask(tax, p.Taxation);
                     cp = ApplyCityPlanningMask(cp, p.CityPlanning);
+                    spec = ApplySpecializationMask(spec, p.Specialization);
                 }
             }
 
-            return new PolicySet(srv, tax, cp, 0u);
+            return new PolicySet(srv, tax, cp, 0u, spec);
         }
 
         private static uint ClearPairConflict(uint baseMask, uint overlayMask, uint bitA, uint bitB)

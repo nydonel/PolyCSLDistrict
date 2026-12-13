@@ -88,7 +88,7 @@ namespace PolyDistrict.UI
                 }
 
                 _isActiveProp = _uuiButton.GetType().GetProperty("IsActive", BindingFlags.Public | BindingFlags.Instance);
-                Debug.Log("[PolyDistrict] Registered Custom Districts icon with UnifiedUI.");
+                Debug.Log("[PolyDistrict] Registered Custom Districts icon with UnifiedUI (" + apiType.Assembly.GetName().FullName + ").");
                 return true;
             }
             catch (Exception ex)
@@ -160,41 +160,62 @@ namespace PolyDistrict.UI
 
             try
             {
+                bool isUuiEnabled = false;
+                Assembly legacyModApiAssembly = null;
+
                 foreach (PluginManager.PluginInfo plugin in Singleton<PluginManager>.instance.GetPluginsInfo())
                 {
                     if (plugin == null || !plugin.isEnabled || plugin.userModInstance == null) continue;
 
                     Type modType = plugin.userModInstance.GetType();
-                    bool isUuiPlugin =
-                        (modType.Namespace != null && modType.Namespace.StartsWith("UnifiedUI", StringComparison.OrdinalIgnoreCase)) ||
-                        modType.Assembly.GetType("UnifiedUI.API.UUIAPI") != null;
+                    bool hasApiInModAssembly = modType.Assembly.GetType("UnifiedUI.API.UUIAPI", false) != null;
+                    bool isUuiNamespace =
+                        modType.Namespace != null &&
+                        modType.Namespace.StartsWith("UnifiedUI", StringComparison.OrdinalIgnoreCase);
 
-                    if (!isUuiPlugin) continue;
+                    if (!isUuiNamespace && !hasApiInModAssembly) continue;
 
-                    // Locate UnifiedUI.API.UUIAPI inside this enabled UnifiedUI plugin's assemblies
-                    foreach (Assembly asm in plugin.GetAssemblies())
+                    isUuiEnabled = true;
+
+                    // Matches UUIHelpers.IsUUIMod: only legacy single-assembly UUI mods define UUIAPI inside
+                    // userModInstance.GetType().Assembly. Modern UUI 2.2+ splits UnifiedUIMod.dll and
+                    // UnifiedUILib.dll, so UUIHelpers.GetUUILib() selects the highest-version UnifiedUILib
+                    // across AppDomain.CurrentDomain.
+                    if (hasApiInModAssembly && legacyModApiAssembly == null)
                     {
-                        if (asm == null) continue;
-                        Type candidate = asm.GetType("UnifiedUI.API.UUIAPI");
-                        if (candidate != null)
-                        {
-                            apiType = candidate;
-                            return true;
-                        }
-                    }
-
-                    // Fallback: UUI mod is confirmed enabled, search already-loaded assemblies
-                    Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
-                    for (int i = 0; i < loaded.Length; i++)
-                    {
-                        Type candidate = loaded[i] != null ? loaded[i].GetType("UnifiedUI.API.UUIAPI") : null;
-                        if (candidate != null)
-                        {
-                            apiType = candidate;
-                            return true;
-                        }
+                        legacyModApiAssembly = modType.Assembly;
                     }
                 }
+
+                if (!isUuiEnabled)
+                {
+                    return false;
+                }
+
+                // 1. If a UnifiedUI MainPanel is already alive in the scene (created by another mod),
+                //    bind to that exact assembly so we never spawn a second duplicate UUI button/panel
+                //    on top of the active one.
+                apiType = FindApiTypeFromLiveMainPanel();
+                if (apiType != null)
+                {
+                    return true;
+                }
+
+                // 2. Match UUIHelpers.GetUUILib(): if a legacy single-assembly UUI mod is active, use it.
+                if (legacyModApiAssembly != null)
+                {
+                    apiType = legacyModApiAssembly.GetType("UnifiedUI.API.UUIAPI", false);
+                    if (apiType != null)
+                    {
+                        return true;
+                    }
+                }
+
+                // 3. Match UUIHelpers.GetUUILib(): select the highest-version UnifiedUILib assembly loaded
+                //    in AppDomain.CurrentDomain rather than the first arbitrary match (which can be an
+                //    older UnifiedUILib.dll bundled by another mod).
+                apiType = FindLatestLoadedUuiApiType();
+                return apiType != null;
             }
             catch (Exception ex)
             {
@@ -202,6 +223,102 @@ namespace PolyDistrict.UI
             }
 
             return false;
+        }
+
+        private static Type FindApiTypeFromLiveMainPanel()
+        {
+            UIView view = UIView.GetAView();
+            if (view == null) return null;
+
+            UIPanel[] panels = view.GetComponentsInChildren<UIPanel>(true);
+            if (panels == null) return null;
+
+            Type bestType = null;
+            Version bestVersion = null;
+
+            for (int i = 0; i < panels.Length; i++)
+            {
+                UIPanel panel = panels[i];
+                if (panel == null) continue;
+
+                Type panelType = panel.GetType();
+                if (!string.Equals(panelType.FullName, "UnifiedUI.GUI.MainPanel", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                Assembly asm = panelType.Assembly;
+                Type candidate;
+                try
+                {
+                    candidate = asm.GetType("UnifiedUI.API.UUIAPI", false);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (candidate == null) continue;
+
+                AssemblyName asmName = asm.GetName();
+                Version version = asmName != null ? asmName.Version : null;
+                if (bestType == null || CompareVersions(version, bestVersion) > 0)
+                {
+                    bestType = candidate;
+                    bestVersion = version;
+                }
+            }
+
+            return bestType;
+        }
+
+        private static Type FindLatestLoadedUuiApiType()
+        {
+            Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+            Type bestType = null;
+            Version bestVersion = null;
+            bool bestIsUuiLibName = false;
+
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                Assembly asm = loaded[i];
+                if (asm == null) continue;
+
+                Type candidate;
+                try
+                {
+                    candidate = asm.GetType("UnifiedUI.API.UUIAPI", false);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (candidate == null) continue;
+
+                AssemblyName asmName = asm.GetName();
+                bool isUuiLibName = asmName != null && string.Equals(asmName.Name, "UnifiedUILib", StringComparison.Ordinal);
+                Version version = asmName != null ? asmName.Version : null;
+
+                if (bestType == null ||
+                    (isUuiLibName && !bestIsUuiLibName) ||
+                    (isUuiLibName == bestIsUuiLibName && CompareVersions(version, bestVersion) > 0))
+                {
+                    bestType = candidate;
+                    bestVersion = version;
+                    bestIsUuiLibName = isUuiLibName;
+                }
+            }
+
+            return bestType;
+        }
+
+        private static int CompareVersions(Version a, Version b)
+        {
+            if (ReferenceEquals(a, b)) return 0;
+            if (a == null) return -1;
+            if (b == null) return 1;
+            return a.CompareTo(b);
         }
     }
 }

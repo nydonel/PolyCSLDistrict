@@ -32,6 +32,7 @@ namespace PolyDistrict.UI
         private static UIButton _alwaysShowBtn;
         private static UIButton _typeSubBtn;
         private static UIButton _policiesBtn;
+        private static UIButton _specsBtn;
         private static UIButton _curveBtn;
 
         private static UIDropDown _typeDropdown;
@@ -137,6 +138,7 @@ namespace PolyDistrict.UI
             _alwaysShowBtn = null;
             _typeSubBtn = null;
             _policiesBtn = null;
+            _specsBtn = null;
             _curveBtn = null;
             _typeDropdown = null;
             _nameField = null;
@@ -357,11 +359,11 @@ namespace PolyDistrict.UI
             float py = s.PanelPosY >= 0f ? s.PanelPosY : Mathf.Max(20f, screen.y - panelH - 130f);
             _toolPanel.absolutePosition = ClampToScreen(px, py, panelW, panelH, screen);
 
-            // Title bar + drag handle (leaves Policies, Curve, and Close buttons clickable)
+            // Title bar + drag handle (leaves Policies, Specializations, Curve, and Close buttons clickable)
             UIDragHandle drag = _toolPanel.AddUIComponent<UIDragHandle>();
             drag.target = _toolPanel;
             drag.constrainToScreen = true;
-            drag.size = new Vector2(154f, 32f);
+            drag.size = new Vector2(128f, 32f);
             drag.relativePosition = new Vector3(0f, 0f);
             drag.eventMouseUp += (c, p) =>
             {
@@ -370,18 +372,25 @@ namespace PolyDistrict.UI
                 ModSettings.Current.Save();
             };
 
-            UILabel title = CreateLabel(view, _toolPanel, "Custom Districts", 14f, 8f, 146f, 20f, 0.95f);
+            UILabel title = CreateLabel(view, _toolPanel, "Custom Districts", 12f, 8f, 116f, 20f, 0.85f);
             title.textColor = new Color32(220, 238, 255, 255);
             title.isInteractive = false;
 
-            _policiesBtn = CreateButton(view, _toolPanel, "Policies", 160f, 5f, 96f, 22f, "Open / Hide Policies Panel", () =>
+            _policiesBtn = CreateButton(view, _toolPanel, "Policies", 130f, 5f, 80f, 22f, "Open / Hide Policies Panel", () =>
             {
                 CustomPoliciesPanel.ToggleFromButton();
                 RefreshUI();
             });
-            _policiesBtn.textScale = 0.72f;
+            _policiesBtn.textScale = 0.68f;
 
-            _curveBtn = CreateButton(view, _toolPanel, "Curve", 260f, 5f, 74f, 22f, "Toggle Curved Edge Drawing Mode (Quadratic Bezier)", () =>
+            _specsBtn = CreateButton(view, _toolPanel, "Specializations", 214f, 5f, 104f, 22f, "Open / Hide District Specializations Tab", () =>
+            {
+                CustomPoliciesPanel.ToggleSpecializationsFromButton();
+                RefreshUI();
+            });
+            _specsBtn.textScale = 0.66f;
+
+            _curveBtn = CreateButton(view, _toolPanel, "Curve", 322f, 5f, 52f, 22f, "Toggle Curved Edge Drawing Mode (Quadratic Bezier)", () =>
             {
                 if (CustomPolygonTool.Instance != null)
                 {
@@ -397,9 +406,9 @@ namespace PolyDistrict.UI
                 }
                 RefreshUI();
             });
-            _curveBtn.textScale = 0.72f;
+            _curveBtn.textScale = 0.68f;
 
-            _zoneCountLabel = CreateLabel(view, _toolPanel, "0 zones", 338f, 9f, 90f, 18f, 0.8f);
+            _zoneCountLabel = CreateLabel(view, _toolPanel, "0 zones", 376f, 9f, 56f, 18f, 0.72f);
             _zoneCountLabel.textAlignment = UIHorizontalAlignment.Right;
             _zoneCountLabel.textColor = new Color32(170, 190, 210, 255);
             _zoneCountLabel.isInteractive = false;
@@ -979,12 +988,20 @@ namespace PolyDistrict.UI
                 int selId = tool != null ? tool.SelectedZoneId : -1;
                 CustomZoneData selected = selId > 0 ? CustomZoneManager.Instance.FindById(selId) : null;
 
+                PolicySet targetPolicies = selected != null ? selected.Policies : ModSettings.Current.ActivePolicies;
+
                 if (_policiesBtn != null)
                 {
-                    PolicySet targetPolicies = selected != null ? selected.Policies : ModSettings.Current.ActivePolicies;
                     int pCount = targetPolicies.ActiveCount;
                     _policiesBtn.text = pCount > 0 ? ("Policies (" + pCount + ")") : "Policies";
-                    StyleToggle(_policiesBtn, CustomPoliciesPanel.IsVisible, new Color32(64, 168, 238, 255));
+                    StyleToggle(_policiesBtn, CustomPoliciesPanel.IsVisible && !CustomPoliciesPanel.IsOnSpecializationsTab, new Color32(64, 168, 238, 255));
+                }
+
+                if (_specsBtn != null)
+                {
+                    int sCount = targetPolicies.SpecializationCount;
+                    _specsBtn.text = sCount > 0 ? ("Specs (" + sCount + "/4)") : "Specializations";
+                    StyleToggle(_specsBtn, CustomPoliciesPanel.IsVisible && CustomPoliciesPanel.IsOnSpecializationsTab, new Color32(56, 178, 124, 255));
                 }
 
                 if (selected != null)

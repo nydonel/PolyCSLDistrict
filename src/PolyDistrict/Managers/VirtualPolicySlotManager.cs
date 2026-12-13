@@ -32,13 +32,20 @@ namespace PolyDistrict.Managers
             public readonly uint Services;
             public readonly uint Taxation;
             public readonly uint CityPlanning;
+            public readonly uint Specialization;
 
-            public SlotSignature(byte baseDistrictId, uint services, uint taxation, uint cityPlanning)
+            public SlotSignature(
+                byte baseDistrictId,
+                uint services,
+                uint taxation,
+                uint cityPlanning,
+                uint specialization)
             {
                 BaseDistrictId = baseDistrictId;
                 Services = services;
                 Taxation = taxation;
                 CityPlanning = cityPlanning;
+                Specialization = specialization;
             }
 
             public bool Equals(SlotSignature other)
@@ -46,7 +53,8 @@ namespace PolyDistrict.Managers
                 return BaseDistrictId == other.BaseDistrictId
                     && Services == other.Services
                     && Taxation == other.Taxation
-                    && CityPlanning == other.CityPlanning;
+                    && CityPlanning == other.CityPlanning
+                    && Specialization == other.Specialization;
             }
 
             public override bool Equals(object obj)
@@ -62,6 +70,7 @@ namespace PolyDistrict.Managers
                     h = (h * 397) ^ (int)Services;
                     h = (h * 397) ^ (int)Taxation;
                     h = (h * 397) ^ (int)CityPlanning;
+                    h = (h * 397) ^ (int)Specialization;
                     return h;
                 }
             }
@@ -137,21 +146,22 @@ namespace PolyDistrict.Managers
             uint baseSrv = (uint)buffer[baseNativeDistrictId].m_servicePolicies;
             uint baseTax = (uint)buffer[baseNativeDistrictId].m_taxationPolicies;
             uint baseCp = (uint)buffer[baseNativeDistrictId].m_cityPlanningPolicies;
+            uint baseSpec = (uint)buffer[baseNativeDistrictId].m_specializationPolicies;
 
             if (!index.TryMergeDistrictPoliciesAt(
                 worldPos.x, worldPos.z,
-                baseSrv, baseTax, baseCp,
-                out uint mergedSrv, out uint mergedTax, out uint mergedCp))
+                baseSrv, baseTax, baseCp, baseSpec,
+                out uint mergedSrv, out uint mergedTax, out uint mergedCp, out uint mergedSpec))
             {
                 return false;
             }
 
-            if (mergedSrv == baseSrv && mergedTax == baseTax && mergedCp == baseCp)
+            if (mergedSrv == baseSrv && mergedTax == baseTax && mergedCp == baseCp && mergedSpec == baseSpec)
             {
                 return false;
             }
 
-            var sig = new SlotSignature(baseNativeDistrictId, mergedSrv, mergedTax, mergedCp);
+            var sig = new SlotSignature(baseNativeDistrictId, mergedSrv, mergedTax, mergedCp, mergedSpec);
 
             lock (_lock)
             {
@@ -308,13 +318,15 @@ namespace PolyDistrict.Managers
                     SlotSignature sig = _slotSignatures[i];
                     if ((sig.Services & zonePolicies.Services) != 0u
                         || (sig.Taxation & zonePolicies.Taxation) != 0u
-                        || (sig.CityPlanning & zonePolicies.CityPlanning) != 0u)
+                        || (sig.CityPlanning & zonePolicies.CityPlanning) != 0u
+                        || (sig.Specialization & zonePolicies.Specialization) != 0u)
                     {
                         matchingSlots++;
                         District d = buffer[i];
                         if (((uint)d.m_servicePoliciesEffect & zonePolicies.Services) != 0u
                             || ((uint)d.m_taxationPoliciesEffect & zonePolicies.Taxation) != 0u
-                            || ((uint)d.m_cityPlanningPoliciesEffect & zonePolicies.CityPlanning) != 0u)
+                            || ((uint)d.m_cityPlanningPoliciesEffect & zonePolicies.CityPlanning) != 0u
+                            || ((uint)d.m_specializationPoliciesEffect & zonePolicies.Specialization) != 0u)
                         {
                             anyEffectActive = true;
                         }
@@ -475,7 +487,7 @@ namespace PolyDistrict.Managers
             slot.m_totalAlpha = 0u;
             slot.m_nameLocation = Vector3.zero;
             slot.m_nameSize = Vector2.zero;
-            slot.m_specializationPolicies = baseNative.m_specializationPolicies;
+            slot.m_specializationPolicies = (DistrictPolicies.Specialization)sig.Specialization;
             slot.m_Style = baseNative.m_Style;
             slot.m_servicePolicies = (DistrictPolicies.Services)sig.Services;
             slot.m_taxationPolicies = (DistrictPolicies.Taxation)sig.Taxation;

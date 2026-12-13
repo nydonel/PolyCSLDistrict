@@ -4,6 +4,7 @@ using ColossalFramework.UI;
 using PolyDistrict.Geometry;
 using PolyDistrict.Managers;
 using PolyDistrict.Policies;
+using PolyDistrict.UI;
 using UnityEngine;
 
 namespace PolyDistrict.Rendering
@@ -22,14 +23,18 @@ namespace PolyDistrict.Rendering
 
         private static GameObject _hostObject;
 
+        private readonly List<SpecializationDefinition> _activeSpecsScratch = new List<SpecializationDefinition>(4);
         private readonly List<PolicyDefinition> _activePoliciesScratch = new List<PolicyDefinition>(16);
+        private readonly List<string> _resolvedSpritesScratch = new List<string>(20);
         private readonly List<UILabel> _nameLabelPool = new List<UILabel>(16);
+        private readonly List<int> _nameLabelZoneIds = new List<int>(16);
         private readonly List<UILabel> _subLabelPool = new List<UILabel>(16);
         private readonly List<UISprite> _iconPool = new List<UISprite>(32);
 
         private UIPanel _overlayRoot;
         private string _cachedFontName;
         private UIFont _cachedUiFont;
+        private int _hoveredNameSlot = -1;
 
         public static void Install()
         {
@@ -83,6 +88,8 @@ namespace PolyDistrict.Rendering
             float subScale = Mathf.Max(9, settings.LabelFontSize - 4) / 16f;
             float iconOpacity = Mathf.Clamp(settings.PolicyIconOpacity, 0.10f, 1.0f);
             bool hasTerrain = Singleton<TerrainManager>.exists;
+            bool labelsClickable = CanClickMapLabels();
+            if (!labelsClickable) _hoveredNameSlot = -1;
 
             int usedNames = 0;
             int usedSubs = 0;
@@ -115,12 +122,20 @@ namespace PolyDistrict.Rendering
 
                 if (drawText)
                 {
-                    UILabel nameLbl = AcquirePooledLabel(_nameLabelPool, usedNames++, atlas, resolvedFont);
+                    int nameSlot = usedNames++;
+                    UILabel nameLbl = AcquirePooledLabel(_nameLabelPool, nameSlot, atlas, resolvedFont, true);
                     if (nameLbl != null)
                     {
+                        while (_nameLabelZoneIds.Count <= nameSlot) _nameLabelZoneIds.Add(-1);
+                        _nameLabelZoneIds[nameSlot] = zone.Id;
+
+                        bool isHovered = labelsClickable && _hoveredNameSlot == nameSlot;
+                        nameLbl.isInteractive = labelsClickable;
                         nameLbl.text = zone.Name;
                         nameLbl.textScale = nameScale;
-                        nameLbl.textColor = new Color32(255, 255, 255, 245);
+                        nameLbl.textColor = isHovered
+                            ? new Color32(150, 224, 255, 255)
+                            : new Color32(255, 255, 255, 245);
                         Vector2 minSize = nameLbl.CalculateMinimumSize();
                         float lw = Mathf.Max(minSize.x, nameLbl.width);
                         float lh = Mathf.Max(minSize.y, nameLbl.height);
@@ -132,7 +147,7 @@ namespace PolyDistrict.Rendering
 
                     if (settings.ShowTypeSubLabel)
                     {
-                        UILabel subLbl = AcquirePooledLabel(_subLabelPool, usedSubs++, atlas, resolvedFont);
+                        UILabel subLbl = AcquirePooledLabel(_subLabelPool, usedSubs++, atlas, resolvedFont, false);
                         if (subLbl != null)
                         {
                             subLbl.text = CustomDistrictTypeInfo.GetDisplayName(zone.DistrictType);
@@ -150,8 +165,22 @@ namespace PolyDistrict.Rendering
 
                 if (drawIcons)
                 {
+                    SpecializationCatalog.CollectActiveSpecializations(zone.Policies, _activeSpecsScratch);
                     PolicyCatalog.CollectActiveDefinitions(zone.Policies, _activePoliciesScratch);
-                    int count = _activePoliciesScratch.Count;
+                    _resolvedSpritesScratch.Clear();
+
+                    for (int i = 0; i < _activeSpecsScratch.Count; i++)
+                    {
+                        string sp = ResolveSpecializationIconSpriteName(atlas, _activeSpecsScratch[i]);
+                        if (!string.IsNullOrEmpty(sp)) _resolvedSpritesScratch.Add(sp);
+                    }
+                    for (int i = 0; i < _activePoliciesScratch.Count; i++)
+                    {
+                        string sp = ResolveIconSpriteName(atlas, _activePoliciesScratch[i]);
+                        if (!string.IsNullOrEmpty(sp)) _resolvedSpritesScratch.Add(sp);
+                    }
+
+                    int count = _resolvedSpritesScratch.Count;
                     if (count > 0)
                     {
                         int rows = (count + PolicyIconsPerRow - 1) / PolicyIconsPerRow;
@@ -165,10 +194,7 @@ namespace PolyDistrict.Rendering
 
                             for (int c = 0; c < rowCount; c++)
                             {
-                                PolicyDefinition def = _activePoliciesScratch[start + c];
-                                string spriteName = ResolveIconSpriteName(atlas, def);
-                                if (string.IsNullOrEmpty(spriteName)) continue;
-
+                                string spriteName = _resolvedSpritesScratch[start + c];
                                 UISprite sprite = AcquirePooledSprite(usedSprites++, atlas);
                                 if (sprite == null) continue;
 
@@ -187,6 +213,12 @@ namespace PolyDistrict.Rendering
             }
 
             HideUnused(_nameLabelPool, usedNames);
+            for (int i = usedNames; i < _nameLabelZoneIds.Count; i++)
+            {
+                _nameLabelZoneIds[i] = -1;
+            }
+            if (_hoveredNameSlot >= usedNames) _hoveredNameSlot = -1;
+
             HideUnused(_subLabelPool, usedSubs);
             for (int i = usedSprites; i < _iconPool.Count; i++)
             {
@@ -197,10 +229,12 @@ namespace PolyDistrict.Rendering
         private void OnDestroy()
         {
             _nameLabelPool.Clear();
+            _nameLabelZoneIds.Clear();
             _subLabelPool.Clear();
             _iconPool.Clear();
             _cachedUiFont = null;
             _cachedFontName = null;
+            _hoveredNameSlot = -1;
 
             if (_overlayRoot != null)
             {
@@ -242,11 +276,12 @@ namespace PolyDistrict.Rendering
             return _cachedUiFont;
         }
 
-        private UILabel AcquirePooledLabel(List<UILabel> pool, int index, UITextureAtlas atlas, UIFont font)
+        private UILabel AcquirePooledLabel(List<UILabel> pool, int index, UITextureAtlas atlas, UIFont font, bool clickable)
         {
             while (pool.Count <= index)
             {
                 if (_overlayRoot == null) return null;
+                int capturedSlot = pool.Count;
                 UILabel lbl = _overlayRoot.AddUIComponent<UILabel>();
                 lbl.atlas = atlas;
                 lbl.font = font;
@@ -258,6 +293,33 @@ namespace PolyDistrict.Rendering
                 lbl.dropShadowColor = new Color32(0, 0, 0, 215);
                 lbl.dropShadowOffset = new Vector2(1.5f, -1.5f);
                 lbl.isVisible = false;
+
+                if (clickable)
+                {
+                    lbl.padding = new RectOffset(4, 4, 2, 2);
+                    lbl.eventMouseEnter += (c, p) =>
+                    {
+                        if (CanClickMapLabels()) _hoveredNameSlot = capturedSlot;
+                    };
+                    lbl.eventMouseLeave += (c, p) =>
+                    {
+                        if (_hoveredNameSlot == capturedSlot) _hoveredNameSlot = -1;
+                    };
+                    lbl.eventClick += (c, p) =>
+                    {
+                        if (!CanClickMapLabels()) return;
+                        if (capturedSlot >= 0 && capturedSlot < _nameLabelZoneIds.Count)
+                        {
+                            int zoneId = _nameLabelZoneIds[capturedSlot];
+                            if (zoneId > 0)
+                            {
+                                DistrictStatsModal.Open(zoneId);
+                                p.Use();
+                            }
+                        }
+                    };
+                }
+
                 pool.Add(lbl);
             }
 
@@ -267,6 +329,13 @@ namespace PolyDistrict.Rendering
                 existing.font = font;
             }
             return existing;
+        }
+
+        private static bool CanClickMapLabels()
+        {
+            if (UIView.HasModalInput()) return false;
+            ToolController tc = ToolsModifierControl.toolController;
+            return tc == null || tc.CurrentTool is DefaultTool;
         }
 
         private UISprite AcquirePooledSprite(int index, UITextureAtlas atlas)
@@ -287,13 +356,27 @@ namespace PolyDistrict.Rendering
         {
             for (int i = startIndex; i < pool.Count; i++)
             {
-                if (pool[i] != null) pool[i].isVisible = false;
+                if (pool[i] != null)
+                {
+                    pool[i].isVisible = false;
+                    pool[i].isInteractive = false;
+                }
             }
         }
 
         internal static string ResolveIconSpriteName(UITextureAtlas atlas, PolicyDefinition def)
         {
             if (atlas == null || def == null) return string.Empty;
+            if (atlas[def.IconNormal] != null) return def.IconNormal;
+            if (atlas[def.IconFocused] != null) return def.IconFocused;
+            if (atlas[def.IconDisabled] != null) return def.IconDisabled;
+            if (atlas["InfoIconPolicies"] != null) return "InfoIconPolicies";
+            return atlas["ToolbarIconPolicies"] != null ? "ToolbarIconPolicies" : string.Empty;
+        }
+
+        internal static string ResolveSpecializationIconSpriteName(UITextureAtlas atlas, SpecializationDefinition def)
+        {
+            if (atlas == null || def == null || def.IsGeneric) return string.Empty;
             if (atlas[def.IconNormal] != null) return def.IconNormal;
             if (atlas[def.IconFocused] != null) return def.IconFocused;
             if (atlas[def.IconDisabled] != null) return def.IconDisabled;

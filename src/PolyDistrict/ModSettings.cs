@@ -50,6 +50,7 @@ namespace PolyDistrict
         public uint DefaultPolicyTaxation = 0u;
         public uint DefaultPolicyCityPlanning = 0u;
         public uint DefaultPolicyPark = 0u;
+        public uint DefaultPolicySpecialization = 0u;
 
         // Saved screen coordinates (-1 = use default screen-relative position)
         public float ButtonPosX = -1f;
@@ -107,13 +108,19 @@ namespace PolyDistrict
         [XmlIgnore]
         public PolicySet ActivePolicies
         {
-            get => new PolicySet(DefaultPolicyServices, DefaultPolicyTaxation, DefaultPolicyCityPlanning, DefaultPolicyPark);
+            get => new PolicySet(
+                DefaultPolicyServices,
+                DefaultPolicyTaxation,
+                DefaultPolicyCityPlanning,
+                DefaultPolicyPark,
+                DefaultPolicySpecialization);
             set
             {
                 DefaultPolicyServices = value.Services;
                 DefaultPolicyTaxation = value.Taxation;
                 DefaultPolicyCityPlanning = value.CityPlanning;
                 DefaultPolicyPark = value.Park;
+                DefaultPolicySpecialization = value.Specialization;
             }
         }
 

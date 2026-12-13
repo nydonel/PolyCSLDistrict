@@ -7,12 +7,13 @@ namespace PolyDistrict.Serialization
 {
     /// <summary>
     /// Versioned, engine-independent binary codec for standalone CustomZoneData lists.
-    /// Backward-compatible with v1 (basic zones), v2 (+district type), v3 (+outline style), and v4 (+policies).
+    /// Backward-compatible with v1 (basic zones), v2 (+district type), v3 (+outline style),
+    /// v4 (+policies), and v5 (+district specializations).
     /// </summary>
     public static class CustomZoneCodec
     {
         public const uint Magic = 0x4E5A4C50; // "PLZN"
-        public const ushort FormatVersion = 4;
+        public const ushort FormatVersion = 5;
         private const int MaxZoneCount = 4096;
         private const int MaxVertexCount = 4096;
 
@@ -55,11 +56,12 @@ namespace PolyDistrict.Serialization
                     bw.Write(z.OutlineThickness);
                     bw.Write(z.OutlineDash);
 
-                    // v4 policy bitmasks
+                    // v4 policy bitmasks + v5 specialization bitmask
                     bw.Write(z.Policies.Services);
                     bw.Write(z.Policies.Taxation);
                     bw.Write(z.Policies.CityPlanning);
                     bw.Write(z.Policies.Park);
+                    bw.Write(z.Policies.Specialization);
 
                     Vec2[] verts = z.Polygon.Vertices;
                     bw.Write(verts.Length);
@@ -142,7 +144,8 @@ namespace PolyDistrict.Serialization
                             uint tax = br.ReadUInt32();
                             uint cp = br.ReadUInt32();
                             uint park = br.ReadUInt32();
-                            policies = new PolicySet(srv, tax, cp, park);
+                            uint spec = version >= 5 ? br.ReadUInt32() : 0u;
+                            policies = new PolicySet(srv, tax, cp, park, spec);
                         }
 
                         int vCount = br.ReadInt32();

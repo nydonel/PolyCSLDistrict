@@ -14,9 +14,11 @@ namespace PolyDistrict.UI
         public const string NameToggleIconName = "PolyToggleName";
         public const string FillToggleIconName = "PolyToggleFill";
         public const string PolicyToggleIconName = "PolyTogglePolicy";
+        public const string CheckmarkIconName = "PolySpecCheckmark";
+        public const string DropdownChevronIconName = "PolySpecChevron";
 
         private const int CellSize = 64;
-        private const int SlotCount = 5;
+        private const int SlotCount = 7;
 
         private static UITextureAtlas _atlas;
 
@@ -71,6 +73,8 @@ namespace PolyDistrict.UI
             PaintNameToggleIcon(pixels, texW, 2);
             PaintFillToggleIcon(pixels, texW, 3);
             PaintPolicyToggleIcon(pixels, texW, 4);
+            PaintCheckmarkIcon(pixels, texW, 5);
+            PaintDropdownChevronIcon(pixels, texW, 6);
 
             tex.SetPixels32(pixels);
             tex.Apply();
@@ -86,7 +90,9 @@ namespace PolyDistrict.UI
                 OutlineToggleIconName,
                 NameToggleIconName,
                 FillToggleIconName,
-                PolicyToggleIconName
+                PolicyToggleIconName,
+                CheckmarkIconName,
+                DropdownChevronIconName
             };
 
             float slotUvW = 1f / SlotCount;
@@ -350,6 +356,64 @@ namespace PolyDistrict.UI
                     atlasPixels[y * atlasW + xOff + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
                 }
             }
+        }
+
+        /// <summary>
+        /// Crisp anti-aliased checkmark (tick) icon for selected dropdown items.
+        /// </summary>
+        private static void PaintCheckmarkIcon(Color32[] atlasPixels, int atlasW, int slot)
+        {
+            int xOff = slot * CellSize;
+            float invScale = 36f / CellSize;
+            Vector2 p0 = new Vector2(8.0f, 17.5f);
+            Vector2 p1 = new Vector2(14.8f, 10.5f);
+            Vector2 p2 = new Vector2(28.0f, 25.5f);
+
+            for (int y = 0; y < CellSize; y++)
+            {
+                for (int x = 0; x < CellSize; x++)
+                {
+                    Vector2 p = new Vector2((x + 0.5f) * invScale, (y + 0.5f) * invScale);
+                    float d1 = DistanceToSegment(p, p0, p1);
+                    float d2 = DistanceToSegment(p, p1, p2);
+                    float d = Mathf.Min(d1, d2);
+                    float a = SmoothStep(3.1f, 2.0f, d);
+                    atlasPixels[y * atlasW + xOff + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Crisp downward-pointing chevron icon for dropdown buttons.
+        /// </summary>
+        private static void PaintDropdownChevronIcon(Color32[] atlasPixels, int atlasW, int slot)
+        {
+            int xOff = slot * CellSize;
+            float invScale = 36f / CellSize;
+            Vector2 p0 = new Vector2(9.5f, 22.5f);
+            Vector2 p1 = new Vector2(18.0f, 13.0f);
+            Vector2 p2 = new Vector2(26.5f, 22.5f);
+
+            for (int y = 0; y < CellSize; y++)
+            {
+                for (int x = 0; x < CellSize; x++)
+                {
+                    Vector2 p = new Vector2((x + 0.5f) * invScale, (y + 0.5f) * invScale);
+                    float d1 = DistanceToSegment(p, p0, p1);
+                    float d2 = DistanceToSegment(p, p1, p2);
+                    float d = Mathf.Min(d1, d2);
+                    float a = SmoothStep(2.8f, 1.8f, d);
+                    atlasPixels[y * atlasW + xOff + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
+                }
+            }
+        }
+
+        private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float lenSq = ab.sqrMagnitude;
+            float t = lenSq > 1e-5f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / lenSq) : 0f;
+            return Vector2.Distance(p, a + ab * t);
         }
 
         private static float DistanceToBox(Vector2 p, Vector2 center, Vector2 halfSize)

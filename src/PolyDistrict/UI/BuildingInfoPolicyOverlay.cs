@@ -26,6 +26,7 @@ namespace PolyDistrict.UI
         private static bool _eventsSubscribed;
 
         private static readonly Dictionary<UIComponent, UIPanel> Containers = new Dictionary<UIComponent, UIPanel>();
+        private static readonly List<SpecializationDefinition> ActiveSpecsScratch = new List<SpecializationDefinition>(4);
         private static readonly List<PolicyDefinition> ActiveScratch = new List<PolicyDefinition>(16);
 
         public static void Install()
@@ -95,9 +96,11 @@ namespace PolyDistrict.UI
             if (host == null) return;
 
             ResolveBuildingPolicies(buildingId, out PolicySet effectivePolicies, out string zoneNames);
+            SpecializationCatalog.CollectActiveSpecializations(effectivePolicies, ActiveSpecsScratch);
             PolicyCatalog.CollectActiveDefinitions(effectivePolicies, ActiveScratch);
 
-            if (ActiveScratch.Count == 0)
+            int totalIcons = ActiveSpecsScratch.Count + ActiveScratch.Count;
+            if (totalIcons == 0)
             {
                 if (Containers.TryGetValue(host, out UIPanel existingContainer) && existingContainer != null)
                 {
@@ -118,14 +121,26 @@ namespace PolyDistrict.UI
             container.relativePosition = new Vector3(4f, host.height + 4f);
 
             int cols = Mathf.Max(1, Mathf.FloorToInt((width - 8f) / (IconSize + IconGap)));
-            int rows = (ActiveScratch.Count + cols - 1) / cols;
+            int rows = (totalIcons + cols - 1) / cols;
             container.height = rows * (IconSize + IconGap);
 
             IList<UIComponent> children = container.components;
-            for (int i = 0; i < ActiveScratch.Count; i++)
+            for (int i = 0; i < totalIcons; i++)
             {
-                PolicyDefinition def = ActiveScratch[i];
-                string spriteName = CustomZoneLabelOverlay.ResolveIconSpriteName(atlas, def);
+                string spriteName;
+                string tooltip;
+                if (i < ActiveSpecsScratch.Count)
+                {
+                    SpecializationDefinition sDef = ActiveSpecsScratch[i];
+                    spriteName = CustomZoneLabelOverlay.ResolveSpecializationIconSpriteName(atlas, sDef);
+                    tooltip = SpecializationCatalog.GetTooltip(sDef, true) + "\nApplied by: " + zoneNames;
+                }
+                else
+                {
+                    PolicyDefinition def = ActiveScratch[i - ActiveSpecsScratch.Count];
+                    spriteName = CustomZoneLabelOverlay.ResolveIconSpriteName(atlas, def);
+                    tooltip = PolicyCatalog.GetTooltip(def, true) + "\nApplied by: " + zoneNames;
+                }
 
                 UISprite sprite;
                 if (i < children.Count && children[i] is UISprite existingSprite)
@@ -148,10 +163,10 @@ namespace PolyDistrict.UI
                 sprite.opacity = 1f;
                 sprite.isInteractive = true;
                 sprite.isVisible = !string.IsNullOrEmpty(spriteName);
-                sprite.tooltip = PolicyCatalog.GetTooltip(def, true) + "\nApplied by: " + zoneNames;
+                sprite.tooltip = tooltip;
             }
 
-            for (int i = ActiveScratch.Count; i < children.Count; i++)
+            for (int i = totalIcons; i < children.Count; i++)
             {
                 children[i].isVisible = false;
             }

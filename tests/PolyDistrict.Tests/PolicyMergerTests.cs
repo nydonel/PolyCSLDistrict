@@ -90,5 +90,83 @@ namespace PolyDistrict.Tests
             // Park: AnimalEthics(0x1) | FireworksBoost(0x10), FireworksBan(0x8) cleared
             Assert.Equal(0x1u | 0x10u, merged.Park);
         }
+
+        [Fact]
+        public void ToggleSpecialization_SupportsUpToFourSimultaneousCategoriesAndReplacesWithinCategory()
+        {
+            PolicySet s = PolicySet.Empty;
+
+            // Select 1 specialization in each of the 4 categories
+            s = PolicyMerger.ToggleSpecialization(s, SpecializationCategory.Industrial, SpecializationMasks.Farming);
+            s = PolicyMerger.ToggleSpecialization(s, SpecializationCategory.Commercial, SpecializationMasks.Leisure);
+            s = PolicyMerger.ToggleSpecialization(s, SpecializationCategory.Office, SpecializationMasks.Financial);
+            s = PolicyMerger.ToggleSpecialization(s, SpecializationCategory.Residential, SpecializationMasks.Selfsufficient);
+
+            Assert.Equal(4, s.SpecializationCount);
+            Assert.True(s.HasSpecializations);
+            Assert.True(s.HasDistrictPolicies);
+            Assert.Equal(SpecializationMasks.Farming, s.GetSpecialization(SpecializationCategory.Industrial));
+            Assert.Equal(SpecializationMasks.Leisure, s.GetSpecialization(SpecializationCategory.Commercial));
+            Assert.Equal(SpecializationMasks.Financial, s.GetSpecialization(SpecializationCategory.Office));
+            Assert.Equal(SpecializationMasks.Selfsufficient, s.GetSpecialization(SpecializationCategory.Residential));
+
+            // Switching Industrial from Farming to Ore replaces Farming without touching the other 3 categories
+            s = PolicyMerger.ToggleSpecialization(s, SpecializationCategory.Industrial, SpecializationMasks.Ore);
+            Assert.Equal(4, s.SpecializationCount);
+            Assert.Equal(SpecializationMasks.Ore, s.GetSpecialization(SpecializationCategory.Industrial));
+            Assert.False(s.HasSpecializationBit(SpecializationMasks.Farming));
+            Assert.Equal(SpecializationMasks.Leisure, s.GetSpecialization(SpecializationCategory.Commercial));
+            Assert.Equal(SpecializationMasks.Financial, s.GetSpecialization(SpecializationCategory.Office));
+            Assert.Equal(SpecializationMasks.Selfsufficient, s.GetSpecialization(SpecializationCategory.Residential));
+
+            // Clicking an already-active specialization toggles it off back to Generic
+            s = PolicyMerger.ToggleSpecialization(s, SpecializationCategory.Office, SpecializationMasks.Financial);
+            Assert.Equal(3, s.SpecializationCount);
+            Assert.Equal(0u, s.GetSpecialization(SpecializationCategory.Office));
+
+            // Clicking Generic (0) explicitly clears a category back to Generic
+            s = PolicyMerger.ToggleSpecialization(s, SpecializationCategory.Commercial, SpecializationMasks.None);
+            Assert.Equal(2, s.SpecializationCount);
+            Assert.Equal(0u, s.GetSpecialization(SpecializationCategory.Commercial));
+            Assert.Equal(SpecializationMasks.Ore, s.GetSpecialization(SpecializationCategory.Industrial));
+            Assert.Equal(SpecializationMasks.Selfsufficient, s.GetSpecialization(SpecializationCategory.Residential));
+        }
+
+        [Fact]
+        public void LeisurePolicies_ToggleAndPreserveSpecializationsOnClear()
+        {
+            PolicySet s = PolicyMerger.ToggleSpecialization(PolicySet.Empty, SpecializationCategory.Commercial, SpecializationMasks.Leisure);
+            s = PolicyMerger.TogglePolicy(s, PolicyCategory.CityPlanning, SpecializationMasks.CityPlanningNoLoudNoises);
+            s = PolicyMerger.TogglePolicy(s, PolicyCategory.Taxation, SpecializationMasks.TaxationDontTaxLeisure);
+
+            Assert.True(s.HasSpecializationBit(SpecializationMasks.Leisure));
+            Assert.True(s.HasBit(PolicyCategory.CityPlanning, SpecializationMasks.CityPlanningNoLoudNoises));
+            Assert.True(s.HasBit(PolicyCategory.Taxation, SpecializationMasks.TaxationDontTaxLeisure));
+            Assert.Equal(2, s.ActiveCount);
+            Assert.Equal(1, s.SpecializationCount);
+
+            PolicySet clearedPolicies = s.ClearPoliciesPreserveSpecializations();
+            Assert.Equal(0, clearedPolicies.ActiveCount);
+            Assert.Equal(1, clearedPolicies.SpecializationCount);
+            Assert.True(clearedPolicies.HasSpecializationBit(SpecializationMasks.Leisure));
+        }
+
+        [Fact]
+        public void ApplySpecializationMask_MergesAcrossCategoriesWithNewestWinningConflicts()
+        {
+            uint baseSpec = SpecializationMasks.Farming | SpecializationMasks.Tourist | SpecializationMasks.ResidentialWallToWall;
+            uint overlaySpec = SpecializationMasks.Oil | SpecializationMasks.Hightech;
+
+            uint merged = PolicyMerger.ApplySpecializationMask(baseSpec, overlaySpec);
+
+            // Industrial overridden: Oil replaces Farming
+            Assert.Equal(SpecializationMasks.Oil, merged & SpecializationMasks.IndustrialMask);
+            // Commercial preserved: Tourist remains
+            Assert.Equal(SpecializationMasks.Tourist, merged & SpecializationMasks.CommercialMask);
+            // Office added: IT Cluster (Hightech)
+            Assert.Equal(SpecializationMasks.Hightech, merged & SpecializationMasks.OfficeMask);
+            // Residential preserved: Residential W2W remains
+            Assert.Equal(SpecializationMasks.ResidentialWallToWall, merged & SpecializationMasks.ResidentialMask);
+        }
     }
 }

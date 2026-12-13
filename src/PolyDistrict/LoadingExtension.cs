@@ -32,6 +32,7 @@ namespace PolyDistrict
             CustomPolygonTool.Install();
             CustomZoneLabelOverlay.Install();
             CustomDistrictsUI.Install();
+            DistrictStatsModal.Install();
             BuildingInfoPolicyOverlay.Install();
         }
 
@@ -46,6 +47,7 @@ namespace PolyDistrict
             }
 
             BuildingInfoPolicyOverlay.Uninstall();
+            DistrictStatsModal.Uninstall();
             CustomDistrictsUI.Uninstall();
             CustomPolygonTool.Uninstall();
             CustomZoneLabelOverlay.Uninstall();
